@@ -1,3 +1,4 @@
+import installers from "./installers.cjs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -19,13 +20,17 @@ for (const [directory, alias] of locations) {
   if (directory) flags.push(`--remap-path-prefix=${directory}=${alias}`);
 }
 
-const targets = mac ? ["--target", "universal-apple-darwin", "--bundles", "dmg"] : ["--bundles", "nsis,msi"];
+const targets = mac
+  ? Object.values(installers.macTargets).map(target => ["--target", target, "--bundles", "dmg"])
+  : [["--bundles", "nsis"]];
 const cli = path.join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
-const build = spawnSync(process.execPath, [cli, "build", "--ci", ...targets, "--", "--locked"], {
-  cwd: root,
-  stdio: "inherit",
-  env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") },
-});
-if (build.error) throw build.error;
-if (build.status !== 0) process.exit(build.status ?? 1);
+for (const args of targets) {
+  const build = spawnSync(process.execPath, [cli, "build", "--ci", ...args, "--", "--locked"], {
+    cwd: root,
+    stdio: "inherit",
+    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") },
+  });
+  if (build.error) throw build.error;
+  if (build.status !== 0) process.exit(build.status ?? 1);
+}
 await import("./check-bundles.mjs");

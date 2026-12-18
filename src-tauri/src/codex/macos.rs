@@ -105,9 +105,13 @@ fn desktop_candidates_from(environment: &HashMap<OsString, OsString>) -> Vec<Pat
     applications
         .into_iter()
         .flat_map(|root| {
-            DESKTOP_BUNDLE_NAMES
-                .into_iter()
-                .map(move |bundle| root.join(bundle).join("Contents/Resources/codex"))
+            DESKTOP_BUNDLE_NAMES.into_iter().flat_map(move |bundle| {
+                let resources = root.join(bundle).join("Contents/Resources");
+                [
+                    resources.join("codex"),
+                    resources.join("codex-cli/CodexCLI.app/Contents/MacOS/codex"),
+                ]
+            })
         })
         .collect()
 }
@@ -139,6 +143,19 @@ mod tests {
         assert!(candidates.contains(&PathBuf::from("/Users/demo/Library/pnpm/codex")));
         assert!(candidates.contains(&PathBuf::from("/Users/demo/.bun/bin/codex")));
         assert!(candidates.contains(&PathBuf::from("/Users/demo/.npm-global/bin/codex")));
+    }
+
+    #[test]
+    fn nested_cli_is_discovered_in_system_and_user_applications() {
+        let environment = HashMap::from([(OsString::from("HOME"), OsString::from("/Users/demo"))]);
+        let candidates = desktop_candidates_from(&environment);
+        for root in ["/Applications", "/Users/demo/Applications"] {
+            for bundle in ["Codex.app", "ChatGPT.app"] {
+                assert!(candidates.contains(&PathBuf::from(format!(
+                    "{root}/{bundle}/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+                ))));
+            }
+        }
     }
 
     #[test]

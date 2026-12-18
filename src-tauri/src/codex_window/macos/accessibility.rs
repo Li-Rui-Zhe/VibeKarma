@@ -4,12 +4,13 @@
 use std::{
     ffi::{c_int, c_void},
     ptr,
+    time::Duration,
 };
 
 use super::super::context_reader::{
     self, ContextTree, NodeData, NodeKind, ReadBudget, MAX_CONTEXT_CHARS,
 };
-use super::{CGPoint, CGSize, WindowBounds};
+use super::{CGPoint, CGSize, WindowBounds, WindowTarget};
 
 type CFRef = *const c_void;
 type CFIndex = isize;
@@ -135,11 +136,16 @@ fn string_value(value: &OwnedCF, max_units: usize) -> Option<String> {
     }
 }
 
+const NOT_RESPONDING: &str = "Codex 暂未响应辅助功能请求，请等聊天加载完成后重新检测。";
+const INVALID_ELEMENT: &str = "聊天界面已变化，请等内容加载完成后重新检测。";
+const NO_MATCH: &str = "暂时无法匹配当前 Codex 窗口。请保持会话可见，应用会自动重试。";
+const CHANGED: &str = "检测期间已切换 Codex 窗口，未读取其他窗口。";
+
 fn ax_error(code: AXError) -> String {
     match code {
         AX_API_DISABLED => PERMISSION_HELP.into(),
-        AX_CANNOT_COMPLETE => "Codex 暂未响应辅助功能请求，请等聊天加载完成后重新检测。".into(),
-        AX_INVALID_UI_ELEMENT => "聊天界面已变化，请等内容加载完成后重新检测。".into(),
+        AX_CANNOT_COMPLETE => NOT_RESPONDING.into(),
+        AX_INVALID_UI_ELEMENT => INVALID_ELEMENT.into(),
         _ => format!("Codex 聊天内容暂时无法读取（辅助功能错误 {code}）。请重新检测；本次日记将使用反馈原因和近期日记。"),
     }
 }
@@ -364,14 +370,13 @@ pub(super) fn accessibility_granted() -> bool {
 }
 
 pub(super) fn read_window_context(
-    pid: u32,
-    bounds: WindowBounds,
+    target: WindowTarget,
     accessibility_granted: bool,
 ) -> Result<String, String> {
     if !accessibility_granted {
         return Err(PERMISSION_HELP.into());
     }
-    let pid = c_int::try_from(pid).map_err(|_| "Codex 进程编号无效".to_owned())?;
+    let pid = c_int::try_from(target.process_id).map_err(|_| "Codex 进程编号无效".to_owned())?;
     let app = OwnedCF::new(unsafe { AXUIElementCreateApplication(pid) })?;
     let code = unsafe { AXUIElementSetMessagingTimeout(app.0, 0.15) };
     if code != AX_SUCCESS {
@@ -382,15 +387,54 @@ pub(super) fn read_window_context(
     // exposes its web tree. Unsupported native apps can still expose AXStaticText.
     let manual = cf_string("AXManualAccessibility")?;
     let _ = unsafe { AXUIElementSetAttributeValue(app.0, manual.0, kCFBooleanTrue) };
-    // Electron may not have published its web tree on the first query after
-    // enabling AX. Retry only a fast failure, using the same PID and bounds.
-    let start = std::time::Instant::now();
-    let first = read_matched_window(&app, bounds, budget);
-    if first.is_ok() || start.elapsed() >= std::time::Duration::from_millis(600) {
-        return first;
+    read_with_retries(
+        target,
+        budget,
+        super::find_window,
+        |bounds, budget| read_matched_window(&app, bounds, budget),
+        std::thread::sleep,
+    )
+}
+
+// Re-query geometry on every retry, without ever following a different window.
+// All attempts share one deadline. No chat text survives a failed attempt.
+fn read_with_retries(
+    target: WindowTarget,
+    budget: ReadBudget,
+    mut find: impl FnMut() -> Result<Option<WindowTarget>, String>,
+    mut read: impl FnMut(WindowBounds, ReadBudget) -> Result<String, String>,
+    mut wait: impl FnMut(Duration),
+) -> Result<String, String> {
+    let current = |window: Option<WindowTarget>| {
+        window
+            .filter(|w| w.handle == target.handle && w.process_id == target.process_id)
+            .ok_or_else(|| CHANGED.to_owned())
+    };
+    let mut bounds = target.bounds;
+    let mut delays = [180, 420, 800].into_iter().map(Duration::from_millis);
+    loop {
+        budget.check()?;
+        match read(bounds, budget.clone()) {
+            Ok(text) => {
+                current(find()?)?;
+                budget.check()?;
+                return Ok(text);
+            }
+            Err(error)
+                if matches!(
+                    error.as_str(),
+                    context_reader::EMPTY_CONTEXT | NO_MATCH | INVALID_ELEMENT | NOT_RESPONDING
+                ) =>
+            {
+                let Some(delay) = delays.next().filter(|delay| budget.can_wait(*delay)) else {
+                    return Err(error);
+                };
+                wait(delay);
+                bounds = current(find()?)?.bounds;
+            }
+            Err(error) => return Err(error),
+        }
     }
-    std::thread::sleep(std::time::Duration::from_millis(180));
-    read_matched_window(&app, bounds, ReadBudget::new())
 }
 
 fn read_matched_window(
@@ -418,7 +462,7 @@ fn read_matched_window(
             matched = Some(window);
         }
     }
-    let window = matched.ok_or_else(|| "Codex 窗口位置或会话已变化，未读取其他窗口。请重新检测；本次日记将使用反馈原因和近期日记。".to_owned())?;
+    let window = matched.ok_or_else(|| NO_MATCH.to_owned())?;
     context_reader::read_context(&reader, window, budget)
 }
 
@@ -434,18 +478,106 @@ mod tests {
         assert_eq!(string_value(&boolean, 100), None);
     }
 
-    #[test]
-    fn missing_permission_returns_help_without_prompting_or_panicking() {
-        let result = read_window_context(
-            std::process::id(),
-            WindowBounds {
+    fn target() -> WindowTarget {
+        WindowTarget {
+            process_id: std::process::id(),
+            handle: 42,
+            bounds: WindowBounds {
                 left: 0,
                 top: 0,
                 width: 400,
                 height: 300,
             },
-            false,
+        }
+    }
+
+    #[test]
+    fn retries_empty_text_and_refreshes_bounds_on_the_same_window() {
+        let mut moved = target();
+        moved.bounds.left = 120;
+        let mut attempts = 0;
+        let mut delays = vec![];
+        let result = read_with_retries(
+            target(),
+            ReadBudget::new(),
+            || Ok(Some(moved)),
+            |bounds, _| {
+                attempts += 1;
+                match attempts {
+                    1 => Err(NO_MATCH.into()),
+                    2 => Err(context_reader::EMPTY_CONTEXT.into()),
+                    3 => Err(INVALID_ELEMENT.into()),
+                    _ => {
+                        assert_eq!(bounds.left, 120);
+                        Ok("当前聊天".into())
+                    }
+                }
+            },
+            |d| delays.push(d.as_millis()),
         );
+        assert_eq!(result.unwrap(), "当前聊天");
+        assert_eq!(delays, [180, 420, 800]);
+    }
+
+    #[test]
+    fn switching_windows_discards_results_and_stops_retries() {
+        for changed in [
+            None,
+            Some(WindowTarget {
+                handle: 43,
+                ..target()
+            }),
+            Some(WindowTarget {
+                process_id: 0,
+                ..target()
+            }),
+        ] {
+            for result in [Ok("旧内容".to_owned()), Err(NO_MATCH.to_owned())] {
+                let mut attempts = 0;
+                let error = read_with_retries(
+                    target(),
+                    ReadBudget::new(),
+                    || Ok(changed),
+                    |_, _| {
+                        attempts += 1;
+                        result.clone()
+                    },
+                    |_| {},
+                )
+                .unwrap_err();
+                assert_eq!(error, CHANGED);
+                assert_eq!(attempts, 1);
+            }
+        }
+    }
+
+    #[test]
+    fn retry_is_bounded_and_never_retries_permission_or_ambiguity() {
+        for (error, expected) in [
+            (context_reader::EMPTY_CONTEXT, 4),
+            (NOT_RESPONDING, 4),
+            (PERMISSION_HELP, 1),
+            ("窗口重叠", 1),
+        ] {
+            let mut attempts = 0;
+            let result = read_with_retries(
+                target(),
+                ReadBudget::new(),
+                || Ok(Some(target())),
+                |_, _| {
+                    attempts += 1;
+                    Err(error.into())
+                },
+                |_| {},
+            );
+            assert_eq!(result.unwrap_err(), error);
+            assert_eq!(attempts, expected);
+        }
+    }
+
+    #[test]
+    fn missing_permission_returns_help_without_prompting_or_panicking() {
+        let result = read_window_context(target(), false);
         assert_eq!(result.unwrap_err(), PERMISSION_HELP);
     }
 }

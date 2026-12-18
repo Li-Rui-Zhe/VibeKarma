@@ -15,7 +15,7 @@
 
 [下载](#下载安装) · [演示](#动态演示) · [上手](#快速开始) · [FAQ](#常见问题) · [开发](docs/DEVELOPMENT.md)
 
-[下载已发布版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases/latest) · [当前源码 v0.3.0 的变化](docs/releases/v0.3.0.md)
+[下载已发布版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases/latest) · [当前源码 v0.3.1 的变化](docs/releases/v0.3.1.md)
 
 </div>
 
@@ -97,24 +97,26 @@ Mac 上点「去设置」→「打开辅助功能设置」。卡片会显示「�
 
 ## 下载安装
 
-**[下载最新正式版](https://github.com/Li-Rui-Zhe/VibeKarma/releases/latest)** · [v0.3.0 版本说明](docs/releases/v0.3.0.md)
+**[下载最新正式版](https://github.com/Li-Rui-Zhe/VibeKarma/releases/latest)** · [v0.3.1 版本说明](docs/releases/v0.3.1.md)
 
-展开 Release 下方的 **Assets**，按文件名末尾选择。首页演示对应当前源码，下载版的功能以该 Release 说明为准。
+展开 Release 下方的 **Assets**，按设备选择一个安装包。下表适用于 v0.3.1。若下载的是 v0.3.0，两种 Mac 都选 `_universal.dmg`。
 
 | 设备 | 文件名末尾 | 用途 |
 | :--- | :--- | :--- |
+| Mac · Apple Silicon | `_aarch64.dmg` | M 系列芯片 |
+| Mac · Intel | `_x64.dmg` | Intel 处理器 |
 | Windows x64 | `_x64-setup.exe` | 常规安装 |
-| Windows x64 | `_x64_en-US.msi` | MSI 安装或企业部署 |
-| Mac · Intel 和 Apple Silicon | `_universal.dmg` | v0.3.0 通用安装包 |
 
-下载 v0.2.1 时，M 系列 Mac 选 `_aarch64.dmg`，Intel Mac 选 `_x64.dmg`。Windows 包未签名。v0.3.0 的 Mac 应用采用临时签名，尚无 Developer ID 签名和公证。系统首次打开可能显示安全提醒。
+**Windows** 用户请退出旧版后运行 EXE，按安装向导完成安装。安装包未签名，请确认下载来源。
 
 ### 🍎 Mac 安装与注意事项
 
-1. 打开 DMG，将 **VibeKarma.app** 拖入“应用程序”，再从“应用程序”启动。
+从苹果菜单 →「关于本机」查看芯片。Mac 应用采用临时签名，尚无 Developer ID 签名和公证。
+
+1. 退出旧版，打开 DMG，将 **VibeKarma.app** 拖入“应用程序”。升级时选择替换，弹出镜像后从“应用程序”启动。
 2. 首次打开若提示开发者无法验证，确认来自本仓库后，按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在“系统设置 → 隐私与安全性”中选择“仍要打开”。
 3. 读取聊天需要在“系统设置 → 隐私与安全性 → 辅助功能”中允许 **VibeKarma**。点击主页「去设置」可直接定位到权限卡片。授权后切回应用会自动检测。
-4. 保持 Codex 聊天窗口可见，并安装、登录外部 Codex CLI。未授权、聊天读取失败或超时时会显示原因，仍可奖惩，日记改用填写原因和近期日记。
+4. 保持有消息的 Codex 会话可见。建议安装并登录外部 Codex CLI，也可使用桌面客户端内置的 CLI。未授权、聊天读取失败或超时时会显示原因，仍可奖惩，日记改用填写原因和近期日记。
 
 安装、旧版本授权失效的处理方法与实测范围见 [Mac 使用说明](docs/MACOS.md) 和 [验证记录](docs/MACOS_VERIFICATION.md)。
 

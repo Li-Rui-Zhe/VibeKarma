@@ -53,7 +53,9 @@ pnpm run bundle
 # macOS
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 pnpm run bundle
-bash scripts/check-mac-dmg.sh src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+# 在对应机型执行。非本机架构可追加 --inspect-only，仅检查包内容和签名。
+bash scripts/check-mac-dmg.sh src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+bash scripts/check-mac-dmg.sh src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
 ```
 
 检查脚本要求每种格式只保留本次构建的一份安装包。可设置绝对路径 `CARGO_TARGET_DIR` 隔离新旧构建，并相应调整 DMG 检查路径。发布工作流从安装包启动程序前，会检查可执行文件中是否残留构建用户的主目录路径。
@@ -96,6 +98,8 @@ docs/media/                     GitHub 首页的展示图片和 GIF
 
 自动模式先检查外部 CLI，再尝试桌面客户端内置 CLI。手动配置 CLI 后，优先使用指定路径；指定文件不可用时会提示修复或切回自动检测。
 
+macOS 会在 `/Applications` 和 `~/Applications` 下查找 `Codex.app` 与 `ChatGPT.app`，同时支持 `Contents/Resources/codex` 和 `Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`。验证内置 CLI 时，从 Finder 启动应用，在设置中确认检测到的路径和版本，避免终端的 `PATH` 掩盖路径识别问题。
+
 - 候选文件通过短超时的 `--version` 检查，跳过损坏的候选。
 - 设置中展示实际路径、版本与来源；启动成功不代表当前模型、账号或网络一定可用。
 - 旧设置中的 `codex`、`codex.cmd` 等命令名仍可通过 `PATH` 解析。
@@ -136,7 +140,7 @@ pnpm run tauri build --debug --bundles app --config '{"productName":"VibeKarma T
 
 1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 的版本，更新 README 和 `docs/releases/v版本号.md`。运行 `node scripts/check-release.mjs` 核对版本、说明、安装包名称和首页素材。
 2. 将代码合入 main，等待同一提交的 `CI` 全部通过。Windows、Intel Mac 和 Apple Silicon Mac 分别启动原生应用，等待隔离目录中的 SQLite 初始化（最多 60 秒），再确认进程持续运行 12 秒。Linux 执行编译检查和测试。
-3. 为该提交推送对应的 `v*` 标签。`Release` 核对 CI 后构建 Windows x64 NSIS、MSI 和 macOS Universal 2 DMG。Windows runner 静默安装 NSIS、管理解包 MSI，分别启动其中的程序。两种 Mac runner 挂载同一 DMG，验证版本、双架构、临时签名和启动。
+3. 为该提交推送对应的 `v*` 标签。`Release` 核对 CI 后构建 Windows x64 NSIS、Apple Silicon DMG 和 Intel DMG。Windows runner 静默安装 EXE 后启动程序。两种 Mac runner 分别挂载对应的 DMG，验证版本、单一架构、临时签名和启动。
 4. 全部通过后上传三个安装包到唯一的草稿，核对 SHA-256。重跑时可以复用同名的 `untagged-*` 草稿。遇到重复草稿、额外附件或已发布的版本会停止。人工检查安装体验、真实聊天、辅助功能和版本说明。
 5. 确认正式发布时，在构建产物保留期（14 天）内更新 `.github/release-publish.json` 的 `version`、`commit`、`ciRunId`、`buildRunId` 和 `releaseId`。该文件推到 main 会触发正式发布，也可在 main 手动重跑 `Publish verified release`。发布请求保留上一次发布的值，准备新版本时无需改动。
 

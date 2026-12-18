@@ -564,6 +564,7 @@ mod tests {
         let root = temp_root();
         for relative in [
             "Codex.app/Contents/Resources/codex",
+            "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
             "WindowsApps/OpenAI.Codex/Resources/codex.exe",
         ] {
             let mut resolved = cli("0.157.1");

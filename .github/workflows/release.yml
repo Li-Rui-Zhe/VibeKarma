@@ -45,12 +45,10 @@ jobs:
         include:
           - platform: windows-latest
             label: Windows x64
-            installers: |
-              src-tauri/target/release/bundle/nsis/*-setup.exe
-              src-tauri/target/release/bundle/msi/*.msi
+            installers: src-tauri/target/release/bundle/nsis/*-setup.exe
           - platform: macos-15
-            label: macOS Universal 2
-            installers: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            label: macOS Apple Silicon and Intel
+            installers: installers/*.dmg
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 45
     steps:
@@ -76,28 +74,24 @@ jobs:
 
       - name: Build and verify installer names and versions
         run: pnpm run bundle
-      - name: Install NSIS and extract MSI, then launch both copies
+      - name: Stage both Mac installers without target subdirectories
+        if: runner.os == 'macOS'
+        run: |
+          mkdir installers
+          cp src-tauri/target/{aarch64,x86_64}-apple-darwin/release/bundle/dmg/*.dmg installers/
+      - name: Install NSIS and launch the installed app
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $nsis = "$env:RUNNER_TEMP\vk-nsis"
-          $msi = "$env:RUNNER_TEMP\vk-msi"
           $setup = "src-tauri\target\release\bundle\nsis\VibeKarma_${version}_x64-setup.exe"
-          $package = Resolve-Path "src-tauri\target\release\bundle\msi\VibeKarma_${version}_x64_en-US.msi"
           $installed = Start-Process $setup -ArgumentList "/S /D=$nsis" -Wait -PassThru
           if ($installed.ExitCode -ne 0) { throw "NSIS failed: $($installed.ExitCode)" }
-          $extracted = Start-Process msiexec.exe -ArgumentList "/a `"$package`" /qn TARGETDIR=`"$msi`"" -Wait -PassThru
-          if ($extracted.ExitCode -ne 0) { throw "MSI failed: $($extracted.ExitCode)" }
-          foreach ($root in $nsis, $msi) {
-            $app = @(Get-ChildItem $root -Filter vibekarma.exe -File -Recurse)
-            if ($app.Count -ne 1) { throw "Unexpected executable count in $root" }
-            node scripts/smoke-native.mjs ($app[0].FullName)
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $label = Split-Path $root -Leaf
-            Rename-Item .cache/native-smoke/report.json "$label.json"
-            Rename-Item .cache/native-smoke/startup.log "$label.log"
-          }
+          $app = @(Get-ChildItem $nsis -Filter vibekarma.exe -File -Recurse)
+          if ($app.Count -ne 1) { throw "Unexpected executable count in $nsis" }
+          node scripts/smoke-native.mjs ($app[0].FullName)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload tested installers
         uses: actions/upload-artifact@v7
         with:
@@ -122,7 +116,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos-15, macos-15-intel]
+        include:
+          - platform: macos-15
+            suffix: aarch64
+          - platform: macos-15-intel
+            suffix: x64
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 10
     steps:
@@ -134,8 +132,8 @@ jobs:
         with:
           name: installers-macos-15
           path: installers
-      - name: Verify both slices and launch the app from the release DMG
-        run: bash scripts/check-mac-dmg.sh "installers/VibeKarma_${GITHUB_REF_NAME#v}_universal.dmg"
+      - name: Verify and launch the matching single-architecture DMG
+        run: bash scripts/check-mac-dmg.sh "installers/VibeKarma_${GITHUB_REF_NAME#v}_${{ matrix.suffix }}.dmg"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

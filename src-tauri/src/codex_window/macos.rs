@@ -116,8 +116,7 @@ pub(super) fn read_context(
     target: WindowTarget,
     permission: Option<bool>,
 ) -> Result<(String, bool), String> {
-    accessibility::read_window_context(target.process_id, target.bounds, permission == Some(true))
-        .map(|text| (text, false))
+    accessibility::read_window_context(target, permission == Some(true)).map(|text| (text, false))
 }
 
 pub(super) fn window_bounds(handle: i64, expected_process_id: u32) -> Option<WindowBounds> {

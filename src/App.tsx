@@ -335,7 +335,8 @@ function App() {
   );
   const ready = Boolean(codexWindow && (localOnly || cliInfo) && !cliUpdating && !openingBook);
   const updateDisabled = cliChecking || updateChecking || reflectionCount > 0 || busy !== null || retryingDiaries;
-  const updateControls = <CliUpdatePanel
+  const pathEdited = settingsSection === "cli" && settingsPath.trim() !== (snapshot?.settings.codexPath ?? "");
+  const updateControls = pathEdited || settingsSaving ? null : <CliUpdatePanel
     info={cliUpdateInfo} checking={updateChecking} updating={cliUpdating} disabled={updateDisabled}
     onCheck={() => void refreshCliUpdate(true)} onUpdate={() => void performCliUpdate()}
   />;
@@ -412,14 +413,13 @@ function App() {
       });
       setSnapshot((current) => (current ? { ...current, settings } : current));
       setSettingsPath(settings.codexPath ?? "");
-      const info = await backend.inspectCodexCli();
-      setCliInfo(info);
+      setCliUpdateInfo(null);
+      await refreshCliInfo();
       void refreshCliUpdate();
       showToast(setToast, path.trim() ? "Codex CLI 路径已保存" : "已切换为自动检测");
     } catch (error) {
-      const message = String(error);
-      setCliInfo({ available: false, source: null, path: null, version: null, updateHelp: null, message });
-      setCliError(message);
+      // A rejected path never replaced the configured CLI on disk.
+      setCliError(`路径未保存，仍使用原配置。${String(error)}`);
     } finally {
       setSettingsSaving(false);
     }
@@ -597,6 +597,7 @@ function App() {
           onModeChange={changeDiaryMode}
           generating={reflectionCount > 0 || busy !== null || retryingDiaries}
           path={settingsPath}
+          pathEdited={pathEdited}
           info={cliInfo}
           saving={settingsSaving || cliUpdating}
           checking={cliChecking || cliUpdating}
@@ -610,7 +611,10 @@ function App() {
           onUpdateHelp={() => cliInfo?.updateHelp && setCliError(cliInfo.updateHelp)}
           onCheckPermissions={refreshWindow}
           onRecheck={recheckCli}
-          onClose={() => setSettingsSection(null)}
+          onClose={() => {
+            setSettingsPath(snapshot.settings.codexPath ?? "");
+            setSettingsSection(null);
+          }}
         />
       )}
 
@@ -632,7 +636,7 @@ function App() {
               .then(() => showToast(setToast, "已复制：请粘贴到 Codex 对话框并发送"))
               .catch(() => showToast(setToast, "复制失败，请手动选择文本"));
           }}
-          onRetry={() => void recheckCli()}
+          onRetry={pathEdited ? undefined : recheckCli}
           onClose={() => setCliError(null)}
         />
       )}
@@ -692,6 +696,7 @@ interface CodexSettingsDialogProps {
   onModeChange: (localOnly: boolean) => void;
   generating: boolean;
   path: string;
+  pathEdited: boolean;
   info: CodexCliInfo | null;
   saving: boolean;
   checking: boolean;
@@ -715,6 +720,7 @@ function CodexSettingsDialog({
   onModeChange,
   generating,
   path,
+  pathEdited,
   info,
   saving,
   checking,
@@ -787,8 +793,10 @@ function CodexSettingsDialog({
           ))}
           {section === "cli" && (
             <>
-              <p className="settings-dialog__recommendation">
-                使用新模型前建议更新 CLI。更新成功后会自动重试失败日记，无需重新奖惩。
+              <p className="settings-dialog__recommendation" role="status">
+                {pathEdited
+                  ? "路径尚未保存。下方显示当前配置，点击「保存」验证新路径。"
+                  : "使用新模型前建议更新 CLI。更新成功后会自动重试失败日记，无需重新奖惩。"}
               </p>
 
               <div className={`cli-detection ${info?.available ? "is-ready" : "is-unavailable"}`}>
@@ -842,7 +850,7 @@ function CodexSettingsDialog({
             </button>
           ) : (
             <>
-              <button className="dialog-button dialog-button--quiet" type="button" onClick={onRecheck} disabled={checking || saving}>
+              <button className="dialog-button dialog-button--quiet" type="button" onClick={onRecheck} disabled={checking || saving || pathEdited}>
                 {checking ? "检测中…" : "重新检测"}
               </button>
               <button className="dialog-button dialog-button--quiet" type="button" onClick={onUseAutomatic} disabled={saving}>
@@ -863,7 +871,7 @@ interface CodexErrorDialogProps {
   message: string;
   onCopy: () => void;
   onOpenSettings: () => void;
-  onRetry: () => void;
+  onRetry?: () => void;
   onRetryDiaries: () => void;
   failedDiaryCount: number;
   checking: boolean;
@@ -922,10 +930,10 @@ function CodexErrorDialog({ message, onCopy, onOpenSettings, onRetry, onRetryDia
           )}
         </div>
         <footer className="dialog-actions">
-          <button className="dialog-button dialog-button--quiet" type="button" onClick={onRetry} disabled={checking}>
+          {onRetry && <button className="dialog-button dialog-button--quiet" type="button" onClick={onRetry} disabled={checking}>
             <RefreshCw size={15} />
             {checking ? "检测中…" : "重新检测"}
-          </button>
+          </button>}
           {failedDiaryCount > 0 && (
             <button className="dialog-button dialog-button--quiet" type="button" onClick={onRetryDiaries} disabled={checking}>
               重试日记
