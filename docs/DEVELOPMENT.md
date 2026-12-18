@@ -135,7 +135,7 @@ pnpm run tauri build --debug --bundles app --config '{"productName":"VibeKarma T
 ## 发布流程
 
 1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 的版本，更新 README 和 `docs/releases/v版本号.md`。运行 `node scripts/check-release.mjs` 核对版本、说明、安装包名称和首页素材。
-2. 将代码合入 main，等待同一提交的 `CI` 全部通过。Windows、Intel Mac 和 Apple Silicon Mac 分别启动原生应用，检查进程存活 12 秒和隔离目录的 SQLite 初始化。Linux 执行编译检查和测试。
+2. 将代码合入 main，等待同一提交的 `CI` 全部通过。Windows、Intel Mac 和 Apple Silicon Mac 分别启动原生应用，等待隔离目录中的 SQLite 初始化（最多 60 秒），再确认进程持续运行 12 秒。Linux 执行编译检查和测试。
 3. 为该提交推送对应的 `v*` 标签。`Release` 核对 CI 后构建 Windows x64 NSIS、MSI 和 macOS Universal 2 DMG。Windows runner 静默安装 NSIS、管理解包 MSI，分别启动其中的程序。两种 Mac runner 挂载同一 DMG，验证版本、双架构、临时签名和启动。
 4. 全部通过后上传三个安装包到唯一的草稿，核对 SHA-256。重跑时可以复用同名的 `untagged-*` 草稿。遇到重复草稿、额外附件或已发布的版本会停止。人工检查安装体验、真实聊天、辅助功能和版本说明。
 5. 确认正式发布时，在构建产物保留期（14 天）内更新 `.github/release-publish.json` 的 `version`、`commit`、`ciRunId`、`buildRunId` 和 `releaseId`。该文件推到 main 会触发正式发布，也可在 main 手动重跑 `Publish verified release`。发布请求保留上一次发布的值，准备新版本时无需改动。

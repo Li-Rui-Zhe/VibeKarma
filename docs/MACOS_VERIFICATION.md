@@ -55,7 +55,7 @@ v0.2.0 发布前的本地检查结果：19 项前端测试、46 项 Windows Rust
 
 ## 跨平台检查与复测场景
 
-Actions 矩阵包含 Intel 和 Apple Silicon Mac。main 的 CI 先完成原生测试、完整应用编译与框架链接，再直接启动生成的 `.app` 可执行文件，在隔离数据目录中检查进程存活 12 秒和 SQLite 初始化。Release 工作流要求标签对应的提交通过 CI。通用 DMG 构建完成后，两种架构的 runner 分别挂载同一份镜像，校验其中应用的标识、版本和两种架构，再启动各自的原生程序。Finder 首次安装、Gatekeeper 和辅助功能授权仍需手动复测。
+Actions 矩阵包含 Intel 和 Apple Silicon Mac。main 的 CI 先完成原生测试、完整应用编译与框架链接，再直接启动生成的 `.app` 可执行文件，等待隔离目录中的 SQLite 初始化（最多 60 秒），再检查进程能否持续运行 12 秒。Release 工作流要求标签对应的提交通过 CI。通用 DMG 构建完成后，两种架构的 runner 分别挂载同一份镜像，校验其中应用的标识、版本和两种架构，再启动各自的原生程序。Finder 首次安装、Gatekeeper 和辅助功能授权仍需手动复测。
 
 Mac 原生测试还包括 Core Foundation 文本类型检查与中文 / emoji 读取，以及无辅助功能权限时返回授权说明。这些测试随 Mac 上的 `cargo test` 运行，Windows 无法执行。
 

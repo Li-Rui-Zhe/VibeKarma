@@ -51,22 +51,31 @@ try {
   const collect = (chunk) => { logs = (logs + chunk.toString("utf8")).slice(-262144); };
   child.stdout.on("data", collect);
   child.stderr.on("data", collect);
-  // Exercise native framework/WebView startup and storage initialization.
-  // No Codex login, real chat, user authorization, or feedback is required here.
-  for (let index = 0; index < 24; index++) {
+  // Cold starts can take longer than the observation period on shared runners.
+  const database = path.join(data, "vibekarma.sqlite3");
+  const deadline = performance.now() + 60_000;
+  let readyAt;
+  while (true) {
     await pause(500);
     if (spawnError) throw spawnError;
     assert(!exited, `Native application exited during startup: ${JSON.stringify(report.exit)}`);
+    assert(!/panicked at|error while running tauri application/i.test(logs), "Native startup reported a panic");
+    if (readyAt === undefined) {
+      assert(performance.now() < deadline, "SQLite did not initialize within 60 seconds");
+      if (!existsSync(database)) continue;
+      const header = readFileSync(database).subarray(0, 16);
+      if (header.length < 16) continue;
+      assert(header.equals(Buffer.from("SQLite format 3\0")), "Invalid SQLite header");
+      readyAt = performance.now();
+    }
+    if (performance.now() - readyAt >= 12_000) break;
   }
-  const database = path.join(data, "vibekarma.sqlite3");
-  assert(existsSync(database), "Native storage did not initialize");
-  assert.equal(readFileSync(database).subarray(0, 16).toString("ascii"), "SQLite format 3\0", "Native storage is not a valid SQLite database");
-  assert(!/panicked at|error while running tauri application/i.test(logs), "Native startup reported a panic");
   report.passed = true;
   console.log(`Native startup passed (${report.platform}/${report.arch}): process survived 12 seconds and SQLite initialized.`);
   console.log("This check does not verify interactive permissions or real Codex chat reading.");
 } catch (error) {
-  report.error = error.name;
+  report.error = error instanceof assert.AssertionError ? error.message : error.code ?? error.name;
+  if (process.env.GITHUB_ACTIONS) console.error(`::error title=Native startup failed::${report.error}`);
   throw error;
 } finally {
   writeFileSync(path.join(output, "report.json"), JSON.stringify(report, null, 2));
