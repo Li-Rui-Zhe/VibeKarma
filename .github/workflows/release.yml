@@ -191,4 +191,5 @@ jobs:
               });
               if (asset.state !== 'uploaded' || asset.digest !== file.digest) throw new Error(`Upload verification failed: ${file.name}`);
             }
+            core.notice(`Verified draft ID: ${draft.id}`, { title: `VibeKarma ${tag}` });
             await core.summary.addLink(`Review draft ${draft.id}`, draft.html_url).write();
