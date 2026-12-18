@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    #[serde(default)]
+    pub local_only: bool,
     pub codex_path: Option<String>,
     pub codex_home: Option<String>,
     #[serde(default)]
@@ -24,6 +26,8 @@ pub struct AppSnapshot {
 pub struct FeedbackRequest {
     pub kind: FeedbackKind,
     pub reason: String,
+    #[serde(default)]
+    pub local_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

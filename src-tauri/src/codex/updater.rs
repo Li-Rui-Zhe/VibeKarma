@@ -13,7 +13,6 @@ use crate::models::{AppSettings, CodexCliInfo, CodexCliUpdateInfo};
 
 const RELEASE_URL: &str = "https://releases.openai.com/codex/channels/latest";
 const FALLBACK_RELEASE_URL: &str = "https://api.github.com/repos/openai/codex/releases/latest";
-#[cfg(not(windows))]
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
 type CachedRelease = Option<(Instant, Result<String, String>)>;
@@ -379,58 +378,39 @@ fn find_npm(prefix: &Path) -> Option<PathBuf> {
 
 async fn fetch_latest_version() -> Result<String, String> {
     #[cfg(windows)]
-    {
-        let powershell =
-            PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-                .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let script = r#"$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { $metadata=Invoke-RestMethod -Uri '__RELEASE_URL__' -TimeoutSec 8 } catch { $metadata=Invoke-RestMethod -Uri '__FALLBACK_URL__' -TimeoutSec 8 -Headers @{'User-Agent'='VibeKarma'} }; @{tag_name=$metadata.tag_name} | ConvertTo-Json -Compress"#
-            .replace("__RELEASE_URL__", RELEASE_URL).replace("__FALLBACK_URL__", FALLBACK_RELEASE_URL);
-        let mut command = resolver::build_program_command(
-            &powershell,
-            &[
-                "-NoProfile".into(),
-                "-NonInteractive".into(),
-                "-Command".into(),
-                script.into(),
-            ],
-        )?;
-        let output = run(&mut command, Duration::from_secs(25)).await?;
-        if !output.status.success() {
-            return Err("无法连接官方 CLI 更新服务".into());
-        }
-        latest_from_metadata(&output.stdout)
-    }
+    let curl =
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
+            .join("System32/curl.exe");
     #[cfg(not(windows))]
-    {
-        let curl = PathBuf::from("/usr/bin/curl");
-        for url in [RELEASE_URL, FALLBACK_RELEASE_URL] {
-            let args = [
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--max-time",
-                "10",
-                "--max-filesize",
-                "1048576",
-                "--user-agent",
-                "VibeKarma",
-                url,
-            ]
-            .into_iter()
-            .map(std::ffi::OsString::from)
-            .collect::<Vec<_>>();
-            let mut command = resolver::build_program_command(&curl, &args)?;
-            if let Ok(output) = run(&mut command, CHECK_TIMEOUT).await {
-                if output.status.success() {
-                    if let Ok(version) = latest_from_metadata(&output.stdout) {
-                        return Ok(version);
-                    }
+    let curl = PathBuf::from("/usr/bin/curl");
+    for url in [RELEASE_URL, FALLBACK_RELEASE_URL] {
+        let args = [
+            "--disable",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--max-time",
+            "10",
+            "--max-filesize",
+            "1048576",
+            "--user-agent",
+            "VibeKarma",
+            url,
+        ]
+        .into_iter()
+        .map(std::ffi::OsString::from)
+        .collect::<Vec<_>>();
+        let mut command = resolver::build_program_command(&curl, &args)?;
+        if let Ok(output) = run(&mut command, CHECK_TIMEOUT).await {
+            if output.status.success() {
+                if let Ok(version) = latest_from_metadata(&output.stdout) {
+                    return Ok(version);
                 }
             }
         }
-        Err("无法连接官方 CLI 更新服务".into())
     }
+    Err("无法连接官方 CLI 更新服务".into())
 }
 
 fn latest_from_metadata(raw: &[u8]) -> Result<String, String> {

@@ -109,23 +109,28 @@ pub(super) fn execution_failure(
     stderr: &str,
     stdout: &str,
     exit_status: &str,
+    prompt: &str,
 ) -> String {
-    let kind = classify(stderr, stdout);
-    // Keep both ends: the CLI banner is at the start, the fatal error is often at the end.
-    let detail = format!("退出状态：{exit_status}\n{}", diagnostic_excerpt(stderr));
-    let stdout_errors = stdout
+    // Codex can echo the entire prompt to stderr before reporting a failure.
+    let input = prompt
         .lines()
+        .map(str::trim)
+        .collect::<std::collections::HashSet<_>>();
+    let errors = stderr
+        .lines()
+        .chain(stdout.lines())
+        .map(str::trim)
+        .filter(|line| !input.contains(line))
         .filter(|line| {
-            let line = line.trim().to_ascii_lowercase();
-            line.starts_with("error:") || line.contains("\"type\":\"error\"")
+            let lower = line.to_ascii_lowercase();
+            lower.starts_with("error:")
+                || lower.contains("\"type\":\"error\"")
+                || classify(line, "") != FailureKind::Other
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let detail = if stdout_errors.is_empty() {
-        detail
-    } else {
-        format!("{detail}\n{}", diagnostic_excerpt(&stdout_errors))
-    };
+    let kind = classify(&errors, "");
+    let detail = format!("退出状态：{exit_status}\n{}", diagnostic_excerpt(&errors));
     format_help(kind.code(), kind.summary(), resolved, &detail)
 }
 
@@ -159,7 +164,7 @@ fn format_help(code: &str, summary: &str, resolved: &ResolvedCodex, detail: &str
         _ => "根据错误详情定位原因；若与新模型有关，先检查 CLI 更新。不要擅自更换模型或改写用户配置。",
     };
     format!(
-        "[VIBEKARMA_CODEX_ISSUE:{code}]\n{summary}\n\nCLI 版本：{version}\n来源：{source}\n路径：{path}\n\n{SUPPORT_MARKER}\n我在使用 VibeKarma，请帮助检查 Codex CLI。\n\n{summary}\nCLI 版本：{version}\n来源：{source}\n实际调用路径：{path}\n\n1. {action}\n2. 如需更新：{update}\n3. 对上面实际调用的路径运行 `--version` 和 `exec --help`，确认更新生效，避免只更新了 PATH 中的另一份 CLI。\n4. 回到 VibeKarma 点击“重新检测”；有失败日记时点击“重试日记”，无需重新奖惩。失败任务仅保留在本次应用运行期间。\n\n官方文档：https://developers.openai.com/codex/cli/\n\n错误详情：\n{detail}"
+        "[VIBEKARMA_CODEX_ISSUE:{code}]\n{summary}\n\nCLI 版本：{version}\n来源：{source}\n路径：{path}\n\n{SUPPORT_MARKER}\n我在使用 VibeKarma，请帮助检查 Codex CLI。\n\n{summary}\nCLI 版本：{version}\n来源：{source}\n实际调用路径：{path}\n\n1. {action}\n2. 如需更新：{update}\n3. 对上面实际调用的路径运行 `--version` 和 `exec --help`，确认更新生效，避免只更新了 PATH 中的另一份 CLI。\n4. 回到 VibeKarma 点击“重新检测”；有失败日记时点击“重试日记”，无需重新奖惩。重启应用后仍可重试。\n\n官方文档：https://developers.openai.com/codex/cli/\n\n错误详情：\n{detail}"
     )
 }
 
@@ -192,7 +197,7 @@ mod tests {
     #[test]
     fn fatal_model_error_after_refresh_timeout_takes_priority() {
         let stderr = format!("failed to refresh available models: request timed out\nOpenAI Codex v0.157.1\n{}\nERROR: The 'gpt-6.1-sol' model is not supported with your account.", "banner\n".repeat(900));
-        let message = execution_failure(&cli(), &stderr, "", "exit code: 1");
+        let message = execution_failure(&cli(), &stderr, "", "exit code: 1", "");
         assert!(message.contains("ISSUE:model]"));
         assert!(message.contains("gpt-6.1-sol"));
         assert!(message.contains("0.157.1"));
@@ -201,12 +206,22 @@ mod tests {
     }
 
     #[test]
+    fn support_prompt_excludes_echoed_chat_and_its_error_messages() {
+        let prompt = "私密反馈\nERROR: unknown model in a previous chat";
+        let stderr = format!("user\r\n{prompt}\r\nERROR: 401 Unauthorized");
+        let message = execution_failure(&cli(), &stderr, prompt, "1", prompt);
+        assert!(message.contains("ISSUE:authentication]"));
+        assert!(!message.contains("私密反馈"));
+        assert!(!message.contains("previous chat"));
+    }
+
+    #[test]
     fn timeout_alone_does_not_assert_old_cli() {
         assert_eq!(
             classify("failed to refresh available models: request timed out", ""),
             FailureKind::Network
         );
-        let message = execution_failure(&cli(), "request timed out", "", "1");
+        let message = execution_failure(&cli(), "request timed out", "", "1", "");
         assert!(message.contains("仅凭超时不能判断 CLI 版本过旧"));
     }
 

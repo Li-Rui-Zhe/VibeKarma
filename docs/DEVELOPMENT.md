@@ -12,7 +12,7 @@
 | Rust | stable |
 | Windows 原生构建 | Visual C++ Build Tools、Windows SDK、WebView2 Runtime |
 | macOS 原生构建 | Xcode Command Line Tools |
-| 使用日记功能 | 已安装并登录的 Codex CLI，以及可见的 Codex 桌面窗口 |
+| 使用日记功能 | 生成日记需要已登录的 Codex CLI 和可见的 Codex 窗口。本机记录可以独立使用。 |
 
 ## 启动
 
@@ -23,7 +23,7 @@ pnpm run tauri dev
 
 开发服务器使用 `127.0.0.1:1420`。端口被旧开发进程占用时，先关闭该进程，再重新启动。
 
-主控制器默认 `580 × 400`，打开日记本时切换为 `1000 × 700`。透明交互窗口只在奖惩期间显示。
+主窗口在 Windows 默认 `580 × 400`，在 macOS 默认 `580 × 360`，打开日记本时切换为 `1000 × 700`。透明交互窗口只在奖惩期间显示。
 
 只查看前端预览：
 
@@ -36,18 +36,27 @@ pnpm dev
 ## 检查与构建
 
 ```bash
+node scripts/check-release.mjs
 pnpm test
 pnpm build
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-构建桌面安装包：
+在对应系统运行与 Release 相同的打包脚本。脚本会将 Rust 编译路径中的用户主目录、项目目录和自定义 Cargo 目录映射为通用路径，并校验安装包名称和版本。
 
 ```bash
-pnpm run tauri build
+# Windows x64
+pnpm run bundle
+
+# macOS
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+pnpm run bundle
+bash scripts/check-mac-dmg.sh src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
 ```
+
+检查脚本要求每种格式只保留本次构建的一份安装包。可设置绝对路径 `CARGO_TARGET_DIR` 隔离新旧构建，并相应调整 DMG 检查路径。发布工作流从安装包启动程序前，会检查可执行文件中是否残留构建用户的主目录路径。
 
 运行已构建前端与原生后端：
 
@@ -62,16 +71,21 @@ cargo run --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
 src/
   App.tsx                       控制台、设置、CLI 状态与修复弹窗
   OverlayApp.tsx                透明交互层、画饼与反馈
+  components/ChatContextAccess.tsx  聊天读取、Mac 授权与返回检测
+  components/FeedbackAction.tsx  鞭策与奖励入口
   components/WhipPhysics.tsx     鞭子的物理运动与抽击反馈
   components/DiaryBook.tsx       翻页、筛选与长文分页
   lib/backend.ts                原生命令与浏览器预览数据
 src-tauri/src/
-  codex.rs                      反馈队列、日记生成与失败重试
+  codex.rs                      CLI 调度、日记生成与失败重试
+  diary.rs                      日记语气、创作素材、输出解析
   codex/resolver.rs              CLI 检测、路径与调用优先级
   codex/updater.rs               更新方式识别、执行与原路径验证
   codex/diagnostics.rs           分类错误与可复制的处理说明
   codex/{windows,macos}.rs       各平台 CLI 发现
-  codex_window/                 窗口识别、原生覆盖层与窗口模式
+  codex_window/{macos,windows}.rs  原生窗口定位与文字读取
+  codex_window/context_reader.rs  两端共用的有界文本遍历
+  storage/{memory,queue,migration}.rs  日记检索、持久化任务与旧目录导入
   storage.rs                    设置、事件与 SQLite 日记存储
 docs/media/                     GitHub 首页的展示图片和 GIF
 ```
@@ -89,16 +103,16 @@ docs/media/                     GitHub 首页的展示图片和 GIF
 - 官方独立安装使用自更新；npm 使用原安装前缀；macOS Homebrew 使用对应 cask。
 - 更新期间禁止并发生成日记。更新前后校验原路径及版本，防止只更新另一份 CLI。
 - 内置 CLI、手动固定版本目录和无法识别的安装方式提供人工处理建议。
-- 更新完成后自动重试当前运行中的失败任务，保留原时间、原因与上下文，不重复记录反馈。失败队列不跨应用重启保留。
+- 更新成功后自动重试待写日记。任务在调用 CLI 前入库，写入成品与移除任务使用同一事务。进程退出时系统释放任务锁，重新打开应用可手动重试。聊天原文只在同一进程内复用，跨重启保留反馈、时间、情绪强度和选中的日记片段。
 
 Windows 商店版客户端位于系统管理的 `WindowsApps` 目录，内部 CLI 可能无法启动。遇到这种情况应安装外部 CLI；不要通过修改系统目录权限来绕过限制。
 
 ## 本地数据
 
-默认数据目录有 D 盘时为 `D:\VibeKarmaData`，否则回退到系统应用数据目录。可通过 `VIBEKARMA_DATA_DIR` 覆盖。
+默认使用系统应用数据目录。Windows 首次检测到旧目录 `D:\VibeKarmaData` 时，按 ID 合并旧日记，原日志归入 `events/legacy`。缺少当前设置时仅导入记录模式，CLI 路径、配置目录和环境变量需重新指定。导入失败会写入 `legacy_import_failed` 事件，下次启动重试。显式指定 `VIBEKARMA_DATA_DIR` 时跳过导入。
 
 ```text
-settings.json                  CLI 路径、Codex 配置目录及额外环境变量
+settings.json                  日记模式、CLI 路径、Codex 配置目录及额外环境变量
 events/YYYY-MM-DD.jsonl         反馈与本地事件
 vibekarma.sqlite3               日记数据库
 cli-update-cache/              更新缓存与临时下载
@@ -108,9 +122,9 @@ cli-update-cache/              更新缓存与临时下载
 
 日记 CLI 使用临时会话与 `read-only` 沙箱，工作目录为应用数据目录。日记进程沿用本机登录、Provider、`CODEX_HOME`，也可通过本地设置指定配置目录或额外环境变量。
 
-窗口上下文和近期日记会成为生成提示的一部分，由本机 CLI 配置的 Provider 处理。真实日志、数据库、认证文件和密钥不应进入公开仓库或展示素材。
+SQLite FTS5 为 Codex 生成的日记建立中文双字和英文单词索引。每次选最近三篇，另按反馈原因或窗口末尾文字匹配最多一篇相关旧日记。窗口上下文、反馈和选中的片段由本机 CLI 配置的 Provider 处理。真实日志、数据库、认证文件和密钥不应进入公开仓库或展示素材。
 
-macOS 读取聊天内容需要辅助功能授权；未授权或读取失败不会阻止奖惩，会显示提示并降级生成日记。实现范围与后续验证步骤见 [Mac 验证说明](MACOS_VERIFICATION.md)。
+Windows 通过 Win32 和 UI Automation 读取窗口。macOS 读取聊天内容需要辅助功能授权；未授权或读取失败不会阻止奖惩，会显示提示并降级生成日记。实现范围与后续验证步骤见 [Mac 验证说明](MACOS_VERIFICATION.md)。
 
 复测 Mac 授权时，可以给本地测试包使用独立的名称和应用标识。这样能在系统辅助功能列表中直接区分正式版与测试版。运行下面的命令后，从 Finder 启动生成的 VibeKarma Test.app，并在系统设置中允许这一项。独立标识使用独立的默认数据目录。
 
@@ -120,19 +134,15 @@ pnpm run tauri build --debug --bundles app --config '{"productName":"VibeKarma T
 
 ## 发布流程
 
-`.github/workflows/release.yml` 在推送 `v*` 标签时构建 Windows x64 NSIS/MSI、macOS Intel DMG 和 Apple Silicon DMG，生成草稿 Release。检查安装包及说明后，再发布草稿。
+1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 的版本，更新 README 和 `docs/releases/v版本号.md`。运行 `node scripts/check-release.mjs` 核对版本、说明、安装包名称和首页素材。
+2. 将代码合入 main，等待同一提交的 `CI` 全部通过。Windows、Intel Mac 和 Apple Silicon Mac 分别启动原生应用，检查进程存活 12 秒和隔离目录的 SQLite 初始化。Linux 执行编译检查和测试。
+3. 为该提交推送对应的 `v*` 标签。`Release` 核对 CI 后构建 Windows x64 NSIS、MSI 和 macOS Universal 2 DMG。Windows runner 静默安装 NSIS、管理解包 MSI，分别启动其中的程序。两种 Mac runner 挂载同一 DMG，验证版本、双架构、临时签名和启动。
+4. 全部通过后上传三个安装包到唯一的草稿，核对 SHA-256。重跑时可以复用同名的 `untagged-*` 草稿。遇到重复草稿、额外附件或已发布的版本会停止。人工检查安装体验、真实聊天、辅助功能和版本说明。
+5. 确认正式发布时，在构建产物保留期（14 天）内更新 `.github/release-publish.json` 的 `version`、`commit`、`ciRunId`、`buildRunId` 和 `releaseId`。该文件推到 main 会触发正式发布，也可在 main 手动重跑 `Publish verified release`。发布请求保留上一次发布的值，准备新版本时无需改动。
 
-正式发布可在 GitHub 草稿页面操作，也可使用 `.github/workflows/publish-release.yml`：确认版本、说明与四个安装包后，在 `.github/release-publish.json` 指定版本、已测试的标签提交、成功的 CI / 打包运行 ID 与现有草稿的 Release ID，推送到 main 会触发发布检查。也可在 main 上手动运行该工作流；需要通过推送重试时可增加 `attempt`。这个文件代表明确的正式发布请求，应在确认发布时才更新。
+正式发布前会核对标签、提交、两次工作流的成功记录、草稿 ID 和三个附件的大小及 SHA-256。附件必须与指定打包运行的产物一致。标签之后只允许 README、docs 和 .github 变动。验证通过后将现有草稿关联到版本标签并转为正式版。
 
-发布工作流只将已有草稿转为正式 Release，不重新打包、不移动标签、不替换附件；检查标签提交、对应 CI / 打包成功记录、四个附件完整性和最终说明。标签到当前文档提交之间仅允许 README、docs 和 .github 变动，应用文件变化会阻止发布。已发布版本再次运行时，只允许同样的说明与附件状态，不覆盖不同内容。
-
-GitHub 草稿可能显示 `untagged-*` 关联标签。发布流程仅允许按明确指定的 Release ID 找到名称完全一致的草稿，在核对现有 Git 标签与安装包后，将草稿关联回版本标签；不更改 Git 标签指向。
-
-发布前同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 与 `src-tauri/tauri.conf.json` 的版本，在 `docs/releases/v版本号.md` 写发布说明，然后运行 `node scripts/check-release.mjs`。先推送普通提交并等待该提交在 main 的 CI 全部通过，再推送对应的版本标签；Release 会检查标签与版本一致、该提交的 CI 已成功，以及对应 Release 尚未正式发布。
-
-CI 在 Windows、Mac Intel 与 Apple Silicon 上构建原生应用，并检查进程存活和隔离目录中的 SQLite 初始化。Release 另外核对四种安装包的版本与架构，上传草稿附件与 Actions 测试报告。Mac 的基础启动检查在 DMG 打包前执行，因为 Tauri 只生成 DMG 时会清理中间 `.app`；Windows 在安装包生成后检查原生程序启动。这些检查不代替安装程序交互、实际 Codex 会话和人工权限授权测试。
-
-安装包当前没有代码签名。签名证书与认证信息使用发布平台的加密秘密存储，不提交到源码仓库。
+当前 Mac 构建使用 Ad Hoc 临时签名，打包后用 `codesign --verify --strict --all-architectures` 检查 DMG 内的应用。此检查验证包的完整性。跨版本授权需要单独测试，临时签名的应用更新后可能需要重新授权。正式签名证书与认证信息使用发布平台的加密秘密存储。
 
 ## 相关文档
 

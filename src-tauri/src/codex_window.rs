@@ -1,30 +1,24 @@
-#[cfg(target_os = "windows")]
-use std::process::Stdio;
+use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::time::Duration;
-
-#[cfg(target_os = "windows")]
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Position, Size, WebviewWindow};
 #[cfg(target_os = "macos")]
 use tauri::{LogicalPosition, LogicalSize};
 #[cfg(not(target_os = "macos"))]
 use tauri::{PhysicalPosition, PhysicalSize};
-#[cfg(target_os = "windows")]
-use tokio::process::Command;
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 mod context_reader;
 #[cfg(target_os = "macos")]
 mod macos;
-
+#[cfg(target_os = "macos")]
+use macos as platform;
 #[cfg(target_os = "windows")]
-const WINDOW_HELPER: &str = include_str!("../scripts/codex-window.ps1");
+mod windows;
 #[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use self::windows as platform;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexWindowInfo {
     pub ok: bool,
@@ -64,19 +58,89 @@ struct WindowBounds {
     height: u32,
 }
 
-impl From<&CodexWindowInfo> for WindowBounds {
-    fn from(info: &CodexWindowInfo) -> Self {
-        Self {
-            left: info.left,
-            top: info.top,
-            width: info.width,
-            height: info.height,
-        }
-    }
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[derive(Clone, Copy)]
+struct WindowTarget {
+    handle: i64,
+    process_id: u32,
+    bounds: WindowBounds,
 }
 
-pub async fn inspect() -> Result<CodexWindowInfo, String> {
-    run_helper().await
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub async fn inspect(
+    read_context: bool,
+    expected: Option<&CodexWindowInfo>,
+) -> Result<CodexWindowInfo, String> {
+    let target = tauri::async_runtime::spawn_blocking(platform::find_window)
+        .await
+        .map_err(|error| format!("窗口检测异常：{error}"))??;
+    let mut info = CodexWindowInfo {
+        ok: true,
+        ..Default::default()
+    };
+    #[cfg(target_os = "macos")]
+    {
+        info.accessibility_granted = Some(macos::accessibility_granted());
+    }
+    let Some(target) = target else {
+        info.error = Some("没有找到正在显示的 Codex 窗口".into());
+        return Ok(info);
+    };
+    info.found = true;
+    info.handle = target.handle;
+    info.process_id = target.process_id;
+    info.left = target.bounds.left;
+    info.top = target.bounds.top;
+    info.width = target.bounds.width;
+    info.height = target.bounds.height;
+    if expected.is_some_and(|old| old.handle != info.handle || old.process_id != info.process_id) {
+        info.context_warning = Some("互动期间已切换 Codex 窗口，本次日记跳过聊天内容。".into());
+    } else if read_context {
+        match read_window(target, info.accessibility_granted).await {
+            Ok((text, working)) => {
+                info.context = text;
+                info.working = working;
+            }
+            Err(warning) => info.context_warning = Some(warning),
+        }
+    }
+    Ok(info)
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+async fn read_window(
+    target: WindowTarget,
+    permission: Option<bool>,
+) -> Result<(String, bool), String> {
+    // Native accessibility calls can outlive the caller's timeout. Bound the
+    // number of outstanding workers even for a non-responding provider.
+    static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = READERS
+        .try_acquire()
+        .map_err(|_| "正在读取 Codex 窗口，请稍后重新检测。")?;
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        let result = platform::read_context(target, permission)?;
+        if platform::window_bounds(target.handle, target.process_id).is_none() {
+            return Err("读取期间 Codex 窗口已变化，请重新检测。".to_owned());
+        }
+        Ok(result)
+    });
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .map_err(|_| "读取 Codex 聊天超时，请在界面加载完成后重新检测。")?
+        .map_err(|error| format!("读取 Codex 聊天异常：{error}"))?
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub async fn inspect(
+    _read_context: bool,
+    _expected: Option<&CodexWindowInfo>,
+) -> Result<CodexWindowInfo, String> {
+    Ok(CodexWindowInfo {
+        error: Some("当前系统暂不支持 Codex 窗口检测".to_owned()),
+        ..Default::default()
+    })
 }
 
 pub fn arm_overlay(
@@ -163,7 +227,7 @@ fn track_window_bounds(overlay: WebviewWindow, handle: i64, process_id: u32) {
                 }
                 Err(_) => break,
             }
-            let Some(bounds) = live_window_bounds(handle, process_id) else {
+            let Some(bounds) = platform::window_bounds(handle, process_id) else {
                 break;
             };
             let _ = apply_overlay_bounds(&overlay, bounds);
@@ -174,89 +238,9 @@ fn track_window_bounds(overlay: WebviewWindow, handle: i64, process_id: u32) {
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn track_window_bounds(_overlay: WebviewWindow, _handle: i64, _process_id: u32) {}
 
-#[cfg(target_os = "windows")]
-#[repr(C)]
-struct NativeRect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
-#[cfg(target_os = "windows")]
-#[link(name = "dwmapi")]
-unsafe extern "system" {
-    fn DwmGetWindowAttribute(
-        window: isize,
-        attribute: u32,
-        value: *mut NativeRect,
-        value_size: u32,
-    ) -> i32;
-}
-
-#[cfg(target_os = "windows")]
-#[link(name = "user32")]
-unsafe extern "system" {
-    fn GetWindowRect(window: isize, rect: *mut NativeRect) -> i32;
-    fn GetWindowThreadProcessId(window: isize, process_id: *mut u32) -> u32;
-}
-
-#[cfg(target_os = "windows")]
-fn physical_window_bounds(handle: i64) -> Option<WindowBounds> {
-    const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
-    let mut rect = NativeRect {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    let window = handle as isize;
-    let dwm_result = unsafe {
-        DwmGetWindowAttribute(
-            window,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            &mut rect,
-            std::mem::size_of::<NativeRect>() as u32,
-        )
-    };
-    if dwm_result != 0 && unsafe { GetWindowRect(window, &mut rect) } == 0 {
-        return None;
-    }
-    let width = rect.right.checked_sub(rect.left)?;
-    let height = rect.bottom.checked_sub(rect.top)?;
-    (width > 0 && height > 0).then_some(WindowBounds {
-        left: rect.left,
-        top: rect.top,
-        width: width as u32,
-        height: height as u32,
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn live_window_bounds(handle: i64, _process_id: u32) -> Option<WindowBounds> {
-    physical_window_bounds(handle)
-}
-
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn current_window_bounds(info: &CodexWindowInfo) -> Result<WindowBounds, String> {
-    let mut process_id = 0_u32;
-    let thread_id =
-        unsafe { GetWindowThreadProcessId(info.handle as isize, &mut process_id as *mut u32) };
-    if thread_id == 0 || process_id != info.process_id {
-        return Err("Codex 窗口已经关闭或发生变化，请重试".to_owned());
-    }
-    physical_window_bounds(info.handle)
-        .ok_or_else(|| "暂时无法读取 Codex 窗口位置，请重试".to_owned())
-}
-
-#[cfg(target_os = "macos")]
-fn live_window_bounds(handle: i64, process_id: u32) -> Option<WindowBounds> {
-    macos::window_bounds(handle, process_id)
-}
-
-#[cfg(target_os = "macos")]
-fn current_window_bounds(info: &CodexWindowInfo) -> Result<WindowBounds, String> {
-    macos::window_bounds(info.handle, info.process_id)
+    platform::window_bounds(info.handle, info.process_id)
         .ok_or_else(|| "Codex 窗口已经关闭或发生变化，请重试".to_owned())
 }
 
@@ -269,16 +253,39 @@ pub fn set_main_window_mode(app: &AppHandle, mode: &str) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "主窗口不存在".to_owned())?;
-    let (width, height, always_on_top) = match mode {
-        "compact" => (580.0, 400.0, false),
-        "diary" => (1000.0, 700.0, false),
+    let (width, height) = match mode {
+        "compact" => {
+            let main = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .ok_or_else(|| "缺少主窗口配置".to_owned())?;
+            (main.width, main.height)
+        }
+        "diary" => (1000.0, 700.0),
         _ => return Err("未知的窗口模式".to_owned()),
     };
+    #[cfg(target_os = "macos")]
+    {
+        if window.is_fullscreen().map_err(|error| error.to_string())? {
+            return Ok(());
+        }
+        let style = if mode == "diary" {
+            tauri::TitleBarStyle::Transparent
+        } else {
+            tauri::TitleBarStyle::Overlay
+        };
+        window
+            .set_title_bar_style(style)
+            .map_err(|error| format!("无法调整标题栏：{error}"))?;
+    }
     window
         .set_size(Size::Logical(tauri::LogicalSize::new(width, height)))
         .map_err(|error| format!("无法调整主窗口：{error}"))?;
     window
-        .set_always_on_top(always_on_top)
+        .set_always_on_top(false)
         .map_err(|error| format!("无法调整窗口层级：{error}"))?;
     window
         .center()
@@ -293,53 +300,6 @@ pub(crate) fn ensure_visible_window(info: &CodexWindowInfo) -> Result<(), String
             .unwrap_or_else(|| "没有找到正在显示的 Codex 窗口".to_owned()));
     }
     Ok(())
-}
-
-#[cfg(target_os = "windows")]
-async fn run_helper() -> Result<CodexWindowInfo, String> {
-    let script_bytes = WINDOW_HELPER
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect::<Vec<_>>();
-    let encoded_script = STANDARD.encode(script_bytes);
-    let mut command = Command::new("powershell.exe");
-    command
-        .arg("-NoLogo")
-        .arg("-NoProfile")
-        .arg("-NonInteractive")
-        .arg("-ExecutionPolicy")
-        .arg("Bypass")
-        .arg("-EncodedCommand")
-        .arg(encoded_script)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW)
-        .kill_on_drop(true);
-
-    let child = command
-        .spawn()
-        .map_err(|error| format!("无法启动 Windows 自动化：{error}"))?;
-    let output = child
-        .wait_with_output()
-        .await
-        .map_err(|error| format!("Windows 自动化没有正常结束：{error}"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let payload = stdout
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .ok_or_else(|| {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            format!("Windows 自动化没有返回结果：{}", stderr.trim())
-        })?;
-    serde_json::from_str(payload).map_err(|error| format!("无法解析窗口检测结果：{error}"))
-}
-
-#[cfg(target_os = "macos")]
-async fn run_helper() -> Result<CodexWindowInfo, String> {
-    tauri::async_runtime::spawn_blocking(macos::inspect)
-        .await
-        .map_err(|error| format!("macOS 窗口检测异常结束：{error}"))?
 }
 
 pub async fn open_context_permissions() -> Result<(), String> {
@@ -368,27 +328,6 @@ pub async fn open_context_permissions() -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     Err("此授权入口仅适用于 macOS。".into())
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-async fn run_helper() -> Result<CodexWindowInfo, String> {
-    Ok(CodexWindowInfo {
-        ok: false,
-        found: false,
-        handle: 0,
-        process_id: 0,
-        left: 0,
-        top: 0,
-        width: 0,
-        height: 0,
-        working: false,
-        editor_found: false,
-        editor_has_draft: false,
-        context: String::new(),
-        accessibility_granted: None,
-        context_warning: None,
-        error: Some("当前系统暂不支持 Codex 窗口检测".to_owned()),
-    })
 }
 
 #[cfg(test)]
@@ -449,10 +388,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn inspect_helper_returns_structured_window_state() {
-        let info = super::inspect()
+    async fn stale_overlay_target_never_supplies_another_windows_chat() {
+        let stale = CodexWindowInfo::default();
+        let info = super::inspect(true, Some(&stale)).await.unwrap();
+        assert!(info.context.is_empty());
+        if info.found {
+            assert!(info.context_warning.unwrap().contains("切换"));
+        }
+    }
+
+    #[tokio::test]
+    async fn inspect_returns_structured_window_state() {
+        let info = super::inspect(true, None)
             .await
-            .expect("Windows 窗口检测脚本应返回结构化结果");
+            .expect("平台窗口检测应返回结构化结果");
         assert!(info.ok || info.error.is_some());
         if info.ok && info.found {
             let bounds = super::current_window_bounds(&info)

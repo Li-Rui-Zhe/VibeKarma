@@ -1,6 +1,6 @@
 use std::ffi::{c_char, c_void, CStr};
 
-use super::{CodexWindowInfo, WindowBounds};
+use super::{WindowBounds, WindowTarget};
 
 #[path = "macos/accessibility.rs"]
 mod accessibility;
@@ -94,62 +94,30 @@ struct MacWindow {
     bounds: WindowBounds,
 }
 
-pub(super) fn inspect() -> Result<CodexWindowInfo, String> {
-    let window = copy_windows(
+pub(super) fn accessibility_granted() -> bool {
+    accessibility::accessibility_granted()
+}
+
+pub(super) fn find_window() -> Result<Option<WindowTarget>, String> {
+    Ok(copy_windows(
         K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
         0,
     )?
     .into_iter()
-    .find(|window| is_codex_owner(&window.owner));
+    .find(|window| is_codex_owner(&window.owner))
+    .map(|window| WindowTarget {
+        handle: window.id.into(),
+        process_id: window.process_id,
+        bounds: window.bounds,
+    }))
+}
 
-    let accessibility_granted = accessibility::accessibility_granted();
-    Ok(match window {
-        Some(window) => {
-            let context = accessibility::read_window_context(
-                window.process_id,
-                window.bounds,
-                accessibility_granted,
-            );
-            let (context, context_warning) = match context {
-                Ok(text) => (text, None),
-                Err(warning) => (String::new(), Some(warning)),
-            };
-            CodexWindowInfo {
-                ok: true,
-                found: true,
-                handle: i64::from(window.id),
-                process_id: window.process_id,
-                left: window.bounds.left,
-                top: window.bounds.top,
-                width: window.bounds.width,
-                height: window.bounds.height,
-                working: false,
-                editor_found: false,
-                editor_has_draft: false,
-                context,
-                accessibility_granted: Some(accessibility_granted),
-                context_warning,
-                error: None,
-            }
-        }
-        None => CodexWindowInfo {
-            ok: true,
-            found: false,
-            handle: 0,
-            process_id: 0,
-            left: 0,
-            top: 0,
-            width: 0,
-            height: 0,
-            working: false,
-            editor_found: false,
-            editor_has_draft: false,
-            context: String::new(),
-            accessibility_granted: Some(accessibility_granted),
-            context_warning: None,
-            error: None,
-        },
-    })
+pub(super) fn read_context(
+    target: WindowTarget,
+    permission: Option<bool>,
+) -> Result<(String, bool), String> {
+    accessibility::read_window_context(target.process_id, target.bounds, permission == Some(true))
+        .map(|text| (text, false))
 }
 
 pub(super) fn window_bounds(handle: i64, expected_process_id: u32) -> Option<WindowBounds> {

@@ -6,54 +6,38 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: vibekarma-release
   cancel-in-progress: false
 
 jobs:
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      release_id: ${{ steps.draft.outputs.release_id }}
-      release_url: ${{ steps.draft.outputs.release_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node scripts/check-release.mjs
-      - name: Require successful CI and prepare one draft
-        id: draft
-        uses: actions/github-script@v7
+      - name: Require successful CI on the tagged commit
+        uses: actions/github-script@v9
         with:
           script: |
-            const fs = require('node:fs');
             const { execFileSync } = require('node:child_process');
             const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-            const tag = process.env.GITHUB_REF_NAME;
             const { owner, repo } = context.repo;
             const runs = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: 'ci.yml', head_sha: sha, event: 'push', per_page: 100 });
             const verified = runs.data.workflow_runs.some(run => run.head_sha === sha && run.head_branch === 'main' && run.conclusion === 'success');
             if (!verified) throw new Error('The tagged commit must first pass CI on main. No installer build has been started.');
             const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
-            let release = releases.find(item => item.tag_name === tag);
-            if (release && !release.draft) throw new Error('This tag already has a published release; published assets will not be replaced.');
-            const body = fs.readFileSync(`docs/releases/${tag}.md`, 'utf8');
-            if (!release) {
-              release = (await github.rest.repos.createRelease({ owner, repo, tag_name: tag, target_commitish: sha, name: `VibeKarma ${tag}`, body, draft: true, prerelease: false })).data;
-            } else {
-              release = (await github.rest.repos.updateRelease({ owner, repo, release_id: release.id, target_commitish: sha, name: `VibeKarma ${tag}`, body, draft: true })).data;
-            }
-            core.setOutput('release_id', String(release.id));
-            core.setOutput('release_url', release.html_url);
-            core.info(`Draft release: ${release.html_url}`);
-            await core.summary.addLink('Review draft release', release.html_url).write();
-  publish:
-    name: ${{ matrix.label }} · draft ${{ needs.prepare.outputs.release_id }}
+            if (releases.some(item => item.tag_name === process.env.GITHUB_REF_NAME && !item.draft)) throw new Error('Already published.');
+
+  build:
+    name: ${{ matrix.label }}
     needs: prepare
     strategy:
       fail-fast: false
@@ -61,28 +45,27 @@ jobs:
         include:
           - platform: windows-latest
             label: Windows x64
-            args: --ci --bundles nsis,msi -- --locked
-          - platform: macos-15-intel
-            label: macOS Intel
-            args: --ci --bundles dmg -- --locked
+            installers: |
+              src-tauri/target/release/bundle/nsis/*-setup.exe
+              src-tauri/target/release/bundle/msi/*.msi
           - platform: macos-15
-            label: macOS Apple Silicon
-            args: --ci --bundles dmg -- --locked
+            label: macOS Universal 2
+            installers: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.13.1
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -91,46 +74,121 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-release.mjs
 
-      - name: Check macOS application before DMG packaging
-        if: startsWith(matrix.platform, 'macos-')
+      - name: Build and verify installer names and versions
+        run: pnpm run bundle
+      - name: Install NSIS and extract MSI, then launch both copies
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          pnpm tauri build --ci --bundles app -- --locked
-          node scripts/smoke-native.mjs
-
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          releaseId: ${{ needs.prepare.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: false
-          args: ${{ matrix.args }}
-      - name: Verify installer names and versions
-        run: node scripts/check-bundles.mjs
-      - name: Check packaged native startup
-        if: matrix.platform == 'windows-latest'
-        run: node scripts/smoke-native.mjs
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $nsis = "$env:RUNNER_TEMP\vk-nsis"
+          $msi = "$env:RUNNER_TEMP\vk-msi"
+          $setup = "src-tauri\target\release\bundle\nsis\VibeKarma_${version}_x64-setup.exe"
+          $package = Resolve-Path "src-tauri\target\release\bundle\msi\VibeKarma_${version}_x64_en-US.msi"
+          $installed = Start-Process $setup -ArgumentList "/S /D=$nsis" -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "NSIS failed: $($installed.ExitCode)" }
+          $extracted = Start-Process msiexec.exe -ArgumentList "/a `"$package`" /qn TARGETDIR=`"$msi`"" -Wait -PassThru
+          if ($extracted.ExitCode -ne 0) { throw "MSI failed: $($extracted.ExitCode)" }
+          foreach ($root in $nsis, $msi) {
+            $app = @(Get-ChildItem $root -Filter vibekarma.exe -File -Recurse)
+            if ($app.Count -ne 1) { throw "Unexpected executable count in $root" }
+            node scripts/smoke-native.mjs ($app[0].FullName)
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $label = Split-Path $root -Leaf
+            Rename-Item .cache/native-smoke/report.json "$label.json"
+            Rename-Item .cache/native-smoke/startup.log "$label.log"
+          }
       - name: Upload tested installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.platform }}
-          path: |
-            src-tauri/target/release/bundle/nsis/*-setup.exe
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/dmg/*.dmg
+          path: ${{ matrix.installers }}
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
       - name: Upload native startup report
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
         with:
           name: release-startup-${{ matrix.platform }}
-          path: |
-            .cache/native-smoke/report.json
-            .cache/native-smoke/startup.log
+          path: .cache/native-smoke/*.json
           if-no-files-found: ignore
           include-hidden-files: true
+          overwrite: true
           retention-days: 7
 
+  verify-mac-dmg:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers-macos-15
+          path: installers
+      - name: Verify both slices and launch the app from the release DMG
+        run: bash scripts/check-mac-dmg.sh "installers/VibeKarma_${GITHUB_REF_NAME#v}_universal.dmg"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-startup-${{ matrix.platform }}
+          path: .cache/native-smoke/report.json
+          if-no-files-found: ignore
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 7
+
+  draft:
+    needs: verify-mac-dmg
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: installers
+      - name: Upload only verified installers to one draft
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { readFileSync } = require('node:fs');
+            const { testedInstallers } = require('./scripts/installers.cjs');
+            const files = testedInstallers();
+            const { owner, repo } = context.repo;
+            const tag = process.env.GITHUB_REF_NAME;
+            const name = `VibeKarma ${tag}`;
+            const body = readFileSync(`docs/releases/${tag}.md`, 'utf8');
+            const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
+            const matches = releases.filter(r => r.tag_name === tag || (r.draft && r.tag_name.startsWith('untagged-') && r.name === name));
+            if (matches.length > 1 || matches[0]?.draft === false) throw new Error('Ambiguous or published release.');
+            const options = { owner, repo, tag_name: tag, name, body, draft: true, prerelease: false };
+            const { data: draft } = matches.length
+              ? await github.rest.repos.updateRelease({ ...options, release_id: matches[0].id })
+              : await github.rest.repos.createRelease(options);
+            if (!draft.draft) throw new Error('Expected a draft release.');
+            const target = { owner, repo, release_id: draft.id };
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, target);
+            if (assets.some(asset => !files.some(f => f.name === asset.name))) throw new Error('Unexpected draft assets. Review before retrying.');
+            for (const file of files) {
+              const existing = assets.find(asset => asset.name === file.name);
+              if (existing?.state === 'uploaded' && existing.digest === file.digest) continue;
+              if (existing) await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: existing.id });
+              const { data: asset } = await github.rest.repos.uploadReleaseAsset({
+                ...target, name: file.name, data: file.data,
+                headers: { 'content-type': 'application/octet-stream', 'content-length': file.data.length },
+              });
+              if (asset.state !== 'uploaded' || asset.digest !== file.digest) throw new Error(`Upload verification failed: ${file.name}`);
+            }
+            await core.summary.addLink(`Review draft ${draft.id}`, draft.html_url).write();

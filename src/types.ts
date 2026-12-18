@@ -1,4 +1,5 @@
 export interface AppSettings {
+  localOnly: boolean;
   codexPath: string | null;
   codexHome: string | null;
   extraEnv: Record<string, string>;
@@ -29,6 +30,7 @@ export type FeedbackKind = "reward" | "correction";
 export interface FeedbackRequest {
   kind: FeedbackKind;
   reason: string;
+  localOnly: boolean;
 }
 
 export interface CodexCliInfo {
@@ -56,7 +58,7 @@ export interface CodexCliUpdateResult {
 }
 
 export interface FeedbackReceipt {
-  delivery: "silent";
+  delivery: "silent" | "local";
   threadId: string;
   turnId: string | null;
   diaryQueued: boolean;

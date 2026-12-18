@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="520" viewBox="0 0 400 520">
+  <title>Codex 的反省日记</title>
+  <defs>
+    <linearGradient id="cloth" x2="1" y2="1">
+      <stop stop-color="#365846"/>
+      <stop offset=".46" stop-color="#244638"/>
+      <stop offset="1" stop-color="#122f27"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".47" cy=".4" r=".68">
+      <stop stop-color="#64816a" stop-opacity=".14"/>
+      <stop offset=".74" stop-color="#133127" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#001c16" stop-opacity=".42"/>
+    </radialGradient>
+    <pattern id="threads" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M-1 3l4-4m-4 10 10-10m-4 10 4-4" stroke="#f7e5ab" stroke-opacity=".023"/>
+      <path d="M0 1l5 5m0-6 1 1" stroke="#0c251b" stroke-opacity=".058"/>
+    </pattern>
+    <linearGradient id="spine">
+      <stop stop-color="#152f27"/>
+      <stop offset=".12" stop-color="#365746"/>
+      <stop offset=".45" stop-color="#284939"/>
+      <stop offset=".86" stop-color="#10291f"/>
+      <stop offset="1" stop-color="#3c5945"/>
+    </linearGradient>
+    <linearGradient id="foil" x1="0" y1=".25" x2="1" y2=".72">
+      <stop stop-color="#ac8045"/>
+      <stop offset=".23" stop-color="#f6d899"/>
+      <stop offset=".52" stop-color="#c79d5f"/>
+      <stop offset=".79" stop-color="#ffdfa0"/>
+      <stop offset="1" stop-color="#cca365"/>
+    </linearGradient>
+    <linearGradient id="gilt" x2=".25" y2="1">
+      <stop stop-color="#f8dda1"/>
+      <stop offset=".65" stop-color="#d3a665"/>
+      <stop offset="1" stop-color="#b88a4d"/>
+    </linearGradient>
+    <path id="star" d="M0-10C1-2 2-1 7 0 2 1 1 2 0 10-1 2-2 1-7 0-2-1-1-2 0-10Z"/>
+    <g id="band">
+      <path d="M2 0Q14-3 29 0v8Q14 5 2 8Z" fill="#112e24" opacity=".65"/>
+      <path d="M2 0Q14-3 29 0M2 5Q14 2 29 5" stroke="url(#foil)" stroke-opacity=".62" fill="none"/>
+    </g>
+    <g id="corner" fill="url(#gilt)">
+      <path d="M0 46V27A27 27 0 0 0 27 0H46" fill="none" stroke="#dab471" stroke-width="1.35"/>
+      <path d="M1 1Q16 2 13 13 2 16 1 1ZM5 19Q13 15 17 18 10 24 5 19ZM19 5Q15 13 18 17 24 10 19 5Z"/>
+      <path d="M9 33A34 34 0 0 0 33 9" stroke="#e4c083" stroke-opacity=".77" fill="none"/>
+      <circle cy="46" r="1.6"/><circle cx="46" r="1.6"/>
+    </g>
+    <g id="edge-mark" fill="#dcba79">
+      <path d="M0-26 1.2-8 0-4-1.2-8ZM0 26 1.2 8 0 4-1.2 8Z"/>
+      <path d="m0-5 3 5-3 5-3-5Z"/>
+    </g>
+    <g id="crest" fill="#eaca8d">
+      <path d="M-47 0h28m38 0h28" stroke="#ddb174" stroke-opacity=".76"/>
+      <path d="M-10 1Q-18 2-22-6q9 1 12 7M10 1Q18 2 22-6q-9 1-12 7M-8 3Q-11 9-18 6q4-5 10-3M8 3Q11 9 18 6q-4-5-10-3" fill="url(#foil)"/>
+      <use href="#star" transform="scale(.94 1.2)"/>
+      <circle cx="-51" r="1.5"/><circle cx="51" r="1.5"/>
+    </g>
+    <g id="binding">
+      <path d="M5 0h27v520H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5Z" fill="url(#spine)"/>
+      <path d="M32.5 2v516" stroke="#bbaa72" stroke-opacity=".36"/>
+      <path d="M35 1v518" stroke="#0a211a" stroke-opacity=".6" stroke-width="2"/>
+      <use href="#band" y="49"/><use href="#band" y="66"/>
+      <use href="#band" y="449"/><use href="#band" y="466"/>
+      <rect x="1" y="1" width="398" height="518" rx="4" fill="none" stroke="#c8aa75" stroke-opacity=".29"/>
+      <g fill="none" stroke="url(#foil)">
+        <rect x="50" y="25" width="324" height="470" rx="4" stroke-width="1.4" stroke-opacity=".85"/>
+        <path d="M84 32H340M367 59V461M340 488H84M57 461V59" stroke-opacity=".55"/>
+      </g>
+      <use href="#corner" x="57" y="32"/>
+      <use href="#corner" transform="translate(367 32) scale(-1 1)"/>
+      <use href="#corner" transform="translate(57 488) scale(1 -1)"/>
+      <use href="#corner" transform="translate(367 488) scale(-1 -1)"/>
+      <use href="#edge-mark" x="63" y="260"/>
+      <use href="#edge-mark" x="361" y="260"/>
+    </g>
+    <g id="imprint">
+      <text x="2" y="0" text-anchor="middle" fill="#e2c28a" font-family="Helvetica Neue, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="3.8">VIBEKARMA</text>
+      <path d="M-91-4h23m136 0h23" stroke="#d9b372" opacity=".68"/>
+      <path d="m-60-7 3 3-3 3-3-3Zm120 0 3 3-3 3-3-3Z" fill="#d5ab71"/>
+    </g>
+  </defs>
+  <rect width="400" height="520" rx="5" fill="url(#cloth)"/>
+  <rect width="400" height="520" rx="5" fill="url(#light)"/>
+  <rect width="400" height="520" rx="5" fill="url(#threads)"/>
+  <use href="#binding"/>
+  <use href="#crest" x="212" y="66"/>
+  <g text-anchor="middle" font-family="Songti SC, STSong, PingFang SC, serif">
+    <text x="212" y="111" fill="#eed19a" font-family="Georgia, Songti SC, serif" font-size="25" letter-spacing="1.6">Codex 的</text>
+    <text x="214" y="173" fill="#f9e9c5" font-size="53" font-weight="700" letter-spacing="5">反省日记</text>
+  </g>
+  <g transform="translate(212 319)">
+    <!-- A broken sunburst behind the pen leaves the silhouette open. -->
+    <defs>
+      <g id="ray" stroke="#e6be7c" fill="none" stroke-linecap="round">
+        <path d="M0-85V-99" stroke-width="1.3"/>
+        <path d="M0-86V-91" opacity=".85" transform="rotate(6)"/>
+      </g>
+      <g id="rays">
+        <use href="#ray"/><use href="#ray" transform="rotate(12)"/>
+        <use href="#ray" transform="rotate(24)"/><use href="#ray" transform="rotate(36)"/>
+      </g>
+      <g id="sprig" fill="url(#gilt)" opacity=".86">
+        <path d="M-65 69Q-109 54-113-8" fill="none" stroke="#c69b5f" stroke-width="1.5"/>
+        <path d="M-113 0Q-124-15-112-28Q-104-11-113 0ZM-112 15Q-128 10-129-6Q-115-1-112 15ZM-111 19Q-111 3-100-4Q-98 9-111 19ZM-104 37Q-121 33-126 17Q-109 22-104 37ZM-102 39Q-106 20-95 15Q-91 30-102 39ZM-90 54Q-109 54-116 41Q-97 41-90 54ZM-87 56Q-98 40-90 32Q-81 43-87 56ZM-66 69Q-83 77-98 63Q-81 59-66 69Z"/>
+      </g>
+    </defs>
+    <circle r="80" fill="#163528" fill-opacity=".5" stroke="#e2b779" stroke-opacity=".7"/>
+    <circle r="75" fill="none" stroke="#cfac72" stroke-opacity=".33"/>
+    <g opacity=".63">
+      <use href="#rays" transform="rotate(-84)"/>
+      <use href="#rays" transform="rotate(-36)"/>
+      <use href="#ray" transform="rotate(12)"/>
+      <use href="#ray" transform="rotate(24)"/>
+      <use href="#ray" transform="rotate(60)"/>
+      <use href="#ray" transform="rotate(72)"/>
+      <use href="#ray" transform="rotate(84)"/>
+    </g>
+    <use href="#star" fill="#efd295" transform="translate(0 -106) scale(1.08 1.4)"/>
+    <use href="#sprig"/><use href="#sprig" transform="scale(-1 1)"/>
+    <g fill="#edce90">
+      <use href="#star" x="-42" y="-20"/>
+      <use href="#star" transform="translate(-19 -48) scale(.58)"/>
+      <use href="#star" transform="translate(52 -8) scale(.76)"/>
+      <circle cx="-55" cy="5" r="1.6"/><circle cx="-33" cy="-40" r="1.4"/>
+      <circle cx="33" cy="6" r="1.5"/><circle cx="-12" cy="-24" r="1.2"/>
+    </g>
+    <!-- The leaf edges follow the curve of the bound pages. -->
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-76 30Q-35 23 0 43Q35 23 76 30V68Q31 64 0 84Q-31 64-76 68Z" fill="#142b21" stroke="url(#foil)" stroke-width="2"/>
+      <path d="M-69 21Q-29 14 0 39Q29 14 69 21V61Q31 56 0 77Q-31 56-69 61Z" fill="#375344" stroke="url(#foil)" stroke-width="2.1"/>
+      <path d="M-68 24Q-29 20 0 42Q29 20 68 24M0 39V77M-69 65Q-30 61 0 81Q30 61 69 65" fill="none" stroke="#e2be7e" stroke-width="1.2"/>
+      <path d="M-57 34Q-32 33-15 45M-57 42Q-32 41-15 53M-57 50Q-41 49-31 53M57 34Q32 33 15 45M57 42Q32 41 15 53M57 50Q41 49 31 53" stroke="#edd09a" opacity=".72" stroke-width="1.35" fill="none"/>
+      <path d="M-9 24Q-7-9 14-35L14-26 19-41Q34-59 52-68L50-61 57-71Q69-77 81-80Q78-62 68-48L56-42 65-43Q57-32 43-22L31-17 38-17Q17-1-9 24Z" fill="url(#gilt)" stroke="#f3d69d" stroke-width="1.25"/>
+      <path d="M-9 24Q16-28 74-74Q40-31-9 24" fill="#ffe4ac"/>
+      <path d="M-10 25Q17-30 74-74M0 6L4-12M10-10L27-18M25-29L29-48M39-43L53-50" stroke="#674b2c" stroke-width="1.35" fill="none"/>
+      <path d="M-17 44Q-14 32-8 22" fill="none" stroke="#f4d69b" stroke-width="2.3"/>
+    </g>
+  </g>
+  <use href="#imprint" x="212" y="454"/>
+</svg>

@@ -1,6 +1,6 @@
 [package]
 name = "vibekarma"
-version = "0.2.1"
+version = "0.3.0"
 description = "A warm, feedback-driven desktop client for Codex"
 authors = ["LiRuiZhe"]
 edition = "2021"
@@ -11,10 +11,9 @@ name = "vibekarma_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
-base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -32,7 +31,13 @@ windows = { version = "0.61.3", features = [
   "Management_Deployment",
   "Storage",
   "Storage_Search",
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_System_Com",
+  "Win32_System_Threading",
+  "Win32_UI_Accessibility",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs", rev = "c4c45d503ea115a839aae718d02f79e7c7f0f673" }
+libc = "0.2"

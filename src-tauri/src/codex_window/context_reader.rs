@@ -1,10 +1,11 @@
-//! Bounded, read-only traversal shared by the macOS AX reader and fixture tests.
+//! Bounded, read-only traversal shared by the macOS AX and Windows UI Automation readers.
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
 };
 
 pub(super) const MAX_CONTEXT_CHARS: usize = 12_000;
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn matches_window(frame: [f64; 4], expected: [f64; 4]) -> bool {
     frame
         .into_iter()
@@ -15,10 +16,37 @@ const MAX_NODES: usize = 2_000;
 const MAX_DEPTH: usize = 48;
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NodeKind {
+    Skip,
+    Container,
+    Document,
+    Main,
+    Text,
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn ax_kind(role: &str, subrole: &str, hidden: bool) -> NodeKind {
+    if hidden
+        || matches!(
+            subrole,
+            "AXSecureTextField" | "AXLandmarkNavigation" | "AXLandmarkSearch"
+        )
+    {
+        return NodeKind::Skip;
+    }
+    match role {
+        "AXTextField" | "AXTextArea" | "AXComboBox" | "AXButton" | "AXMenu" | "AXMenuBar"
+        | "AXToolbar" => NodeKind::Skip,
+        "AXStaticText" => NodeKind::Text,
+        "AXWebArea" | "AXDocument" => NodeKind::Document,
+        _ if subrole == "AXLandmarkMain" => NodeKind::Main,
+        _ => NodeKind::Container,
+    }
+}
+
 pub(super) struct NodeData<N> {
-    pub role: String,
-    pub subrole: String,
-    pub hidden: bool,
+    pub kind: NodeKind,
     pub text: Option<String>,
     pub children: Vec<N>,
 }
@@ -84,25 +112,18 @@ impl RecentText {
     }
 }
 
-pub(super) fn skip_subtree(role: &str, subrole: &str, hidden: bool) -> bool {
-    hidden
-        || matches!(
-            role,
-            "AXTextField" | "AXTextArea" | "AXComboBox" | "AXButton" | "AXMenu" | "AXMenuBar"
-        )
-        || subrole == "AXSecureTextField"
-}
-
 pub(super) fn read_context<T: ContextTree>(
     tree: &T,
     root: T::Node,
     mut budget: ReadBudget,
 ) -> Result<String, String> {
-    let mut stack = vec![(root, 0, false)];
+    let mut stack = vec![(root, 0, NodeKind::Container)];
+    let mut main_text = RecentText::default();
+    let mut has_main = false;
     let mut web_text = RecentText::default();
     let mut native_text = RecentText::default();
     let mut has_document = false;
-    while let Some((node, depth, in_document)) = stack.pop() {
+    while let Some((node, depth, parent)) = stack.pop() {
         budget.check()?;
         if budget.remaining_nodes == 0 || depth > MAX_DEPTH {
             return Err(
@@ -111,22 +132,27 @@ pub(super) fn read_context<T: ContextTree>(
         }
         budget.remaining_nodes -= 1;
         let data = tree.read(&node, &budget)?;
-        if skip_subtree(&data.role, &data.subrole, data.hidden) {
-            continue;
-        }
-        let in_document = in_document || matches!(data.role.as_str(), "AXWebArea" | "AXDocument");
-        has_document |= in_document;
-        if data.role == "AXStaticText" {
-            if let Some(text) = data.text {
-                if in_document {
-                    web_text.push(&text);
-                } else {
-                    native_text.push(&text);
-                }
+        let scope = match data.kind {
+            NodeKind::Skip => continue,
+            NodeKind::Main => {
+                has_main = true;
+                NodeKind::Main
+            }
+            NodeKind::Document if parent != NodeKind::Main => {
+                has_document = true;
+                NodeKind::Document
+            }
+            _ => parent,
+        };
+        if let (NodeKind::Text, Some(text)) = (data.kind, data.text) {
+            match scope {
+                NodeKind::Main => main_text.push(&text),
+                NodeKind::Document => web_text.push(&text),
+                _ => native_text.push(&text),
             }
         }
         for child in data.children.into_iter().rev() {
-            stack.push((child, depth + 1, in_document));
+            stack.push((child, depth + 1, scope));
         }
         if stack.len() > budget.remaining_nodes {
             return Err(
@@ -136,7 +162,9 @@ pub(super) fn read_context<T: ContextTree>(
     }
     budget.check()?;
     // Once a document exists, never substitute unrelated native sidebar labels.
-    let text = if has_document {
+    let text = if has_main {
+        main_text.finish()
+    } else if has_document {
         web_text.finish()
     } else {
         native_text.finish()
@@ -168,9 +196,7 @@ mod tests {
                 return Err("节点数量超过限制".into());
             }
             Ok(NodeData {
-                role: node.role.into(),
-                subrole: node.subrole.into(),
-                hidden: node.hidden,
+                kind: ax_kind(node.role, node.subrole, node.hidden),
                 text: Some(node.text.into()),
                 children: node.children.clone(),
             })
@@ -227,6 +253,26 @@ mod tests {
             read_context(&tree, 0, ReadBudget::new()).unwrap(),
             "用户：改错文件了\nCodex：我会修正"
         );
+    }
+
+    #[test]
+    fn electron_main_landmark_takes_priority_over_chat_history_and_navigation() {
+        let mut tree = Tree(vec![
+            node("AXWebArea", "", vec![1, 2]),
+            node("AXStaticText", "其他聊天标题", vec![]),
+            node("AXGroup", "", vec![3, 4]),
+            node("AXStaticText", "本次对话", vec![]),
+            node("AXGroup", "", vec![5]),
+            node("AXStaticText", "导航栏", vec![]),
+        ]);
+        tree.0[2].subrole = "AXLandmarkMain";
+        tree.0[4].subrole = "AXLandmarkNavigation";
+        assert_eq!(
+            read_context(&tree, 0, ReadBudget::new()).unwrap(),
+            "本次对话"
+        );
+        tree.0[3].text = "";
+        assert!(read_context(&tree, 0, ReadBudget::new()).is_err());
     }
 
     #[test]
@@ -289,9 +335,7 @@ mod tests {
                     return Err("目标窗口已经变化".into());
                 }
                 Ok(NodeData {
-                    role: "AXStaticText".into(),
-                    subrole: String::new(),
-                    hidden: false,
+                    kind: NodeKind::Text,
                     text: Some("不应使用的部分内容".into()),
                     children: vec![1],
                 })

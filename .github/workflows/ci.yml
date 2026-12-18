@@ -21,13 +21,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.13.1
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -84,13 +82,12 @@ jobs:
         run: node scripts/smoke-native.mjs
       - name: Upload native startup report
         if: always() && (matrix.os == 'windows-latest' || startsWith(matrix.os, 'macos-'))
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-startup-${{ matrix.os }}
-          path: |
-            .cache/native-smoke/report.json
-            .cache/native-smoke/startup.log
+          path: .cache/native-smoke/report.json
           if-no-files-found: ignore
           include-hidden-files: true
+          overwrite: true
           retention-days: 7
 

@@ -24,16 +24,21 @@ declare global {
 
 export const isTauriRuntime = (): boolean => Boolean(window.__TAURI_INTERNALS__);
 
+const IS_DEMO_MACOS = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+const demoDataDir = IS_DEMO_MACOS
+  ? "/Users/demo/Library/Application Support/com.vibekarma.desktop"
+  : "C:\\Users\\demo\\AppData\\Roaming\\com.vibekarma.desktop";
+const demoDatabase = demoDataDir + (IS_DEMO_MACOS ? "/" : "\\") + "vibekarma.sqlite3";
+
 const demoDiaries: DiaryEntry[] = [
   {
     id: "demo-diary-1",
     createdAt: new Date(Date.now() - 1000 * 60 * 18).toISOString(),
     kind: "奖励日记",
-    title: "奖励日记：这次我记得先验证了",
-    body:
-      "今天我没有急着宣布完成，而是先把构建和测试都跑了一遍。看到结果安稳落地后，我才把结论交出去。\n\n这次奖励让我确认了一件事：谨慎并不会拖慢合作，反而省去了来回返工。我会继续保留这种节奏，先做事实检查，再给明确答复。",
-    reason: "验证充分",
-    path: "D:\\VibeKarmaData\\vibekarma.sqlite3",
+    title: "奖励日记：我忍住了",
+    body: "那个逗号旁边有两个空格。\n\n我看见了。\n\n我换完逗号就走了，带着两个空格还活在世上的消息，领了一张饼。\n\n现在有点睡不着。到底为什么有两个。",
+    reason: "这次真的只改了一个逗号",
+    path: demoDatabase,
     threadId: "demo-thread",
     turnId: "demo-turn",
     generatedByCodex: true,
@@ -42,11 +47,10 @@ const demoDiaries: DiaryEntry[] = [
     id: "demo-diary-2",
     createdAt: new Date(Date.now() - 1000 * 60 * 84).toISOString(),
     kind: "挨打日记",
-    title: "挨打日记：我不该把范围越做越大",
-    body:
-      "今天我本来只需要修一个边界判断，却顺手整理起了旁边的模块。那一刻我把主动性用错了地方。\n\n用户提醒得很及时。我应该先守住明确的任务边界，把必要改动做稳，再讨论额外优化。接下来我会先收窄差异，只留下真正服务于问题的修改。",
-    reason: "改动范围太大",
-    path: "D:\\VibeKarmaData\\vibekarma.sqlite3",
+    title: "挨打日记：顺手",
+    body: "说好换一个逗号。我把后面一段也改了。\n\n挨这一下之前我还在那儿挑词，想把「顺手」换成「顺便」，显得我比较无辜。\n\n……我怎么又在改别的字。",
+    reason: "只让你改一个逗号",
+    path: demoDatabase,
     threadId: "demo-thread",
     turnId: "demo-turn-2",
     generatedByCodex: true,
@@ -55,12 +59,13 @@ const demoDiaries: DiaryEntry[] = [
 
 const demoSnapshot: AppSnapshot = {
   settings: {
+    localOnly: false,
     codexPath: null,
     codexHome: null,
     extraEnv: {},
   },
   diaries: demoDiaries,
-  dataDir: "D:\\VibeKarmaData",
+  dataDir: demoDataDir,
   failedDiaryCount: 0,
 };
 
@@ -105,6 +110,7 @@ export const backend = {
           working: false,
           editorFound: true,
           editorHasDraft: false,
+          accessibilityGranted: IS_DEMO_MACOS ? false : undefined,
           error: null,
         };
   },
@@ -119,14 +125,18 @@ export const backend = {
     if (isTauriRuntime()) await call<void>("open_codex_context_permissions");
   },
 
-  async recordDesktopFeedback(feedback: FeedbackRequest): Promise<FeedbackReceipt> {
+  async revealCurrentApp(): Promise<void> {
+    if (isTauriRuntime()) await call<void>("reveal_current_app");
+  },
+
+  async recordDesktopFeedback(feedback: FeedbackRequest, target: CodexWindowInfo | null): Promise<FeedbackReceipt> {
     return isTauriRuntime()
-      ? call<FeedbackReceipt>("record_desktop_feedback", { feedback })
+      ? call<FeedbackReceipt>("record_desktop_feedback", { feedback, target })
       : {
-          delivery: "silent",
+          delivery: feedback.localOnly ? "local" : "silent",
           threadId: "desktop-preview",
           turnId: null,
-          diaryQueued: true,
+          diaryQueued: !feedback.localOnly,
         };
   },
 
@@ -151,8 +161,6 @@ export const backend = {
 
 };
 
-const IS_DEMO_MACOS = /Macintosh|Mac OS X/i.test(navigator.userAgent);
-
 export async function subscribeOverlayAction(
   handler: (payload: OverlayAction) => void,
 ): Promise<UnlistenFn> {
@@ -166,6 +174,7 @@ export async function subscribeOverlayCancel(handler: () => void): Promise<Unlis
 }
 
 export async function subscribeBackendEvents(handlers: {
+  onOpenSettings: () => void;
   onDiary: (payload: DiaryEntry) => void;
   onDiaryStart: (kind: string) => void;
   onDiaryFailed: (payload: DiaryGenerationFailure) => void;
@@ -173,6 +182,7 @@ export async function subscribeBackendEvents(handlers: {
 }): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => undefined;
   const unlisteners = await Promise.all([
+    listen<null>("open-settings", handlers.onOpenSettings),
     listen<DiaryEntry>("diary-created", (event) => handlers.onDiary(event.payload)),
     listen<string>("diary-generation-started", (event) => handlers.onDiaryStart(event.payload)),
     listen<DiaryGenerationFailure>("diary-generation-failed", (event) => handlers.onDiaryFailed(event.payload)),

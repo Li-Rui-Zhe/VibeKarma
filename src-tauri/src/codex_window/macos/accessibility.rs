@@ -6,7 +6,9 @@ use std::{
     ptr,
 };
 
-use super::super::context_reader::{self, ContextTree, NodeData, ReadBudget, MAX_CONTEXT_CHARS};
+use super::super::context_reader::{
+    self, ContextTree, NodeData, NodeKind, ReadBudget, MAX_CONTEXT_CHARS,
+};
 use super::{CGPoint, CGSize, WindowBounds};
 
 type CFRef = *const c_void;
@@ -14,6 +16,8 @@ type CFIndex = isize;
 type AXError = i32;
 const UTF8: u32 = 0x0800_0100;
 const AX_SUCCESS: AXError = 0;
+const AX_INVALID_UI_ELEMENT: AXError = -25202;
+const AX_CANNOT_COMPLETE: AXError = -25204;
 const AX_ATTRIBUTE_UNSUPPORTED: AXError = -25205;
 const AX_NO_VALUE: AXError = -25212;
 const AX_API_DISABLED: AXError = -25211;
@@ -132,10 +136,11 @@ fn string_value(value: &OwnedCF, max_units: usize) -> Option<String> {
 }
 
 fn ax_error(code: AXError) -> String {
-    if code == AX_API_DISABLED {
-        PERMISSION_HELP.into()
-    } else {
-        format!("Codex 聊天内容暂时无法读取（辅助功能错误 {code}）。请重新检测；本次日记将使用反馈原因和近期日记。")
+    match code {
+        AX_API_DISABLED => PERMISSION_HELP.into(),
+        AX_CANNOT_COMPLETE => "Codex 暂未响应辅助功能请求，请等聊天加载完成后重新检测。".into(),
+        AX_INVALID_UI_ELEMENT => "聊天界面已变化，请等内容加载完成后重新检测。".into(),
+        _ => format!("Codex 聊天内容暂时无法读取（辅助功能错误 {code}）。请重新检测；本次日记将使用反馈原因和近期日记。"),
     }
 }
 
@@ -235,6 +240,12 @@ impl AxReader {
         let count =
             usize::try_from(count).map_err(|_| "辅助功能返回无效的子节点数量".to_owned())?;
         if count > max {
+            if name == "AXChildren" {
+                let visible = self.children(node, "AXVisibleChildren", max, budget)?;
+                if !visible.is_empty() {
+                    return Ok(visible);
+                }
+            }
             return Err(
                 "Codex 界面内容过多，未能完整读取；本次日记将使用反馈原因和近期日记。".into(),
             );
@@ -316,18 +327,9 @@ impl ContextTree for AxReader {
         let subrole = self
             .text(node, "AXSubrole", 128, budget)?
             .unwrap_or_default();
-        let hidden = self.hidden(node, budget)?;
-        if context_reader::skip_subtree(&role, &subrole, hidden) {
-            return Ok(NodeData {
-                role,
-                subrole,
-                hidden,
-                text: None,
-                children: vec![],
-            });
-        }
+        let kind = context_reader::ax_kind(&role, &subrole, self.hidden(node, budget)?);
         let mut text = None;
-        if role == "AXStaticText" {
+        if kind == NodeKind::Text {
             for name in ["AXValue", "AXTitle", "AXDescription"] {
                 text = self.text(node, name, MAX_CONTEXT_CHARS * 2, budget)?;
                 if text.as_ref().is_some_and(|value| !value.trim().is_empty()) {
@@ -335,11 +337,22 @@ impl ContextTree for AxReader {
                 }
             }
         }
-        let children = self.children(node, "AXChildren", budget.remaining_nodes(), budget)?;
+        let children =
+            if kind == NodeKind::Skip || text.as_ref().is_some_and(|s| !s.trim().is_empty()) {
+                Vec::new()
+            } else if role == "AXScrollArea" || role == "AXList" {
+                let visible =
+                    self.children(node, "AXVisibleChildren", budget.remaining_nodes(), budget)?;
+                if visible.is_empty() {
+                    self.children(node, "AXChildren", budget.remaining_nodes(), budget)?
+                } else {
+                    visible
+                }
+            } else {
+                self.children(node, "AXChildren", budget.remaining_nodes(), budget)?
+            };
         Ok(NodeData {
-            role,
-            subrole,
-            hidden,
+            kind,
             text,
             children,
         })
@@ -369,8 +382,24 @@ pub(super) fn read_window_context(
     // exposes its web tree. Unsupported native apps can still expose AXStaticText.
     let manual = cf_string("AXManualAccessibility")?;
     let _ = unsafe { AXUIElementSetAttributeValue(app.0, manual.0, kCFBooleanTrue) };
+    // Electron may not have published its web tree on the first query after
+    // enabling AX. Retry only a fast failure, using the same PID and bounds.
+    let start = std::time::Instant::now();
+    let first = read_matched_window(&app, bounds, budget);
+    if first.is_ok() || start.elapsed() >= std::time::Duration::from_millis(600) {
+        return first;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(180));
+    read_matched_window(&app, bounds, ReadBudget::new())
+}
+
+fn read_matched_window(
+    app: &OwnedCF,
+    bounds: WindowBounds,
+    budget: ReadBudget,
+) -> Result<String, String> {
     let reader = AxReader;
-    let windows = reader.children(&app, "AXWindows", 64, &budget)?;
+    let windows = reader.children(app, "AXWindows", 64, &budget)?;
     let expected = [
         bounds.left as f64,
         bounds.top as f64,

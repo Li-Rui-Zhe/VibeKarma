@@ -15,15 +15,20 @@ Please report vulnerabilities privately to the repository owner before opening a
 - The transparent interaction layer is positioned only after a visible Codex desktop window has been identified.
 - Diary generation runs through non-interactive Codex CLI execution in an ephemeral session with a `read-only` sandbox.
 - The diary process runs from the VibeKarma data directory rather than the user's project workspace.
-- Settings, feedback events, and generated diaries are stored locally. During diary generation, the required window context, feedback reason, and recent diary excerpts are provided to the user's configured Codex CLI / Provider, which may process them remotely. VibeKarma does not upload these materials to a separate VibeKarma service.
+- Settings, feedback events, and generated diaries are stored locally. During diary generation, the required window context, feedback reason, and excerpts from up to three recent AI diaries and one related older AI diary are provided to the user's configured Codex CLI / Provider, which may process them remotely. VibeKarma does not upload these materials to a separate VibeKarma service.
 - On macOS, reading window text requires Accessibility permission. Missing permission or a failed read is reported and falls back to the feedback reason and recent diaries. The reader skips draft input fields and secure fields, matches the selected window, and limits traversal and communication time.
+- Diary failure diagnostics filter out matching lines of echoed input. The interface masks common credential formats and home directory prefixes in repair text. Review any remaining error details and file names before sharing them publicly.
 
 ## Local data
 
-VibeKarma stores settings, JSONL event logs, and a SQLite diary database. On Windows machines with a D drive the default location is `D:\VibeKarmaData`; otherwise the application data directory is used. macOS uses its application data directory. `VIBEKARMA_DATA_DIR` can override this location.
+VibeKarma stores settings, JSONL event logs, and a SQLite diary database. Both platforms use the per-user application data directory. Windows imports diaries, event logs and the recording mode from `D:\VibeKarmaData` once. It preserves the original files and excludes executable paths, configuration directories and environment overrides from the shared drive. `VIBEKARMA_DATA_DIR` overrides this location and skips migration.
+
+SQLite stores a search index of generated diaries and pending jobs with the original feedback and selected diary excerpts. Captured window text stays in memory for same-session retries. Local-only entries are excluded from both the index and generation prompts.
 
 Local databases, logs, environment files, temporary browser profiles, generated previews, SSH keys, signing credentials, and API keys must not be committed to the repository.
 
 ## Release signing
 
-The repository's release workflow can build unsigned application bundles. Any future signing certificate or signing secret must be supplied through the release platform's encrypted secret store and must never be checked into source control.
+The installer build remaps Rust source paths to remove local build directories. Release startup checks scan the packaged executable for the runner's home directory. CI uploads a structured startup report and keeps raw startup logs on the runner.
+
+The macOS app uses an ad hoc signature. The release workflow verifies the signature on both architectures. Developer ID signing and notarization are pending. Windows installers are unsigned. Any future signing certificate or signing secret must be supplied through the release platform's encrypted secret store and must never be checked into source control.

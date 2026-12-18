@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
 import {
@@ -10,15 +10,17 @@ import {
   LoaderCircle,
   MessageSquareText,
   Minus,
+  PanelTop,
   RefreshCw,
   Settings2,
   X,
 } from "lucide-react";
-import whipReference from "./assets/feedback-whip-reference.png";
+import { OverlayApp } from "./OverlayApp";
 import { Brand } from "./components/Brand";
-import { DiaryBook } from "./components/DiaryBook";
-import { DrawPieIcon } from "./components/DrawPieIcon";
-import { DiaryTraceIcon, WorkPulseIcon } from "./components/EditorialIcons";
+import { ChatContextAccess } from "./components/ChatContextAccess";
+import { DiaryBook, prepareDiaryBook } from "./components/DiaryBook";
+import { FeedbackAction } from "./components/FeedbackAction";
+import { DiaryTraceIcon } from "./components/EditorialIcons";
 import {
   backend,
   isTauriRuntime,
@@ -38,7 +40,7 @@ import type {
 } from "./types";
 
 type View = "control" | "diary";
-type SettingsSection = "cli" | "chatContext";
+type SettingsSection = "diary" | "cli" | "chatContext";
 
 const SNAPSHOT_TIMEOUT_MS = 5_000;
 const SNAPSHOT_ATTEMPTS = 3;
@@ -55,12 +57,11 @@ function App() {
   const [reflectionCount, setReflectionCount] = useState(0);
   const [failedDiaryCount, setFailedDiaryCount] = useState(0);
   const [retryingDiaries, setRetryingDiaries] = useState(false);
-  const [actionPulse, setActionPulse] = useState<FeedbackKind | null>(null);
+  const [activeAction, setActiveAction] = useState<FeedbackKind | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [settingsPath, setSettingsPath] = useState("");
   const [settingsSaving, setSettingsSaving] = useState(false);
-  const [openingContextPermissions, setOpeningContextPermissions] = useState(false);
   const [cliInfo, setCliInfo] = useState<CodexCliInfo | null>(null);
   const [cliChecking, setCliChecking] = useState(true);
   const [cliError, setCliError] = useState<string | null>(null);
@@ -70,22 +71,26 @@ function App() {
   const updateInFlightRef = useRef(false);
   const updateCheckSequenceRef = useRef(0);
   const feedbackHintRef = useRef("");
-  const actionPulseTimerRef = useRef<number | null>(null);
-  const cliFailurePromptedRef = useRef(false);
-  const windowCheckInFlightRef = useRef(false);
+  const [inlineGesture, setInlineGesture] = useState<FeedbackKind | null>(null);
+  const feedbackTarget = useRef<CodexWindowInfo | null>(null);
+  const [openingBook, setOpeningBook] = useState(false);
+  const windowCheckInFlightRef = useRef<Promise<CodexWindowInfo> | null>(null);
 
-  const refreshWindow = useCallback(async () => {
-    if (windowCheckInFlightRef.current) return;
-    windowCheckInFlightRef.current = true;
+  const refreshWindow = useCallback(() => {
+    if (windowCheckInFlightRef.current) return windowCheckInFlightRef.current;
     setDetecting(true);
-    try {
-      setCodexWindow(await backend.inspectCodexWindow());
-    } catch (error) {
-      setCodexWindow(emptyWindow(String(error)));
-    } finally {
-      windowCheckInFlightRef.current = false;
-      setDetecting(false);
-    }
+    const check = backend.inspectCodexWindow()
+      .catch((error) => emptyWindow(String(error)))
+      .then((result) => {
+        setCodexWindow(result);
+        return result;
+      })
+      .finally(() => {
+        windowCheckInFlightRef.current = null;
+        setDetecting(false);
+      });
+    windowCheckInFlightRef.current = check;
+    return check;
   }, []);
 
   const loadSnapshot = useCallback(async () => {
@@ -100,17 +105,11 @@ function App() {
     }
   }, []);
 
-  const refreshCliInfo = useCallback(async (showFailure = false) => {
+  const refreshCliInfo = useCallback(async () => {
     setCliChecking(true);
     try {
       const info = await backend.inspectCodexCli();
       setCliInfo(info);
-      if (info.available) {
-        cliFailurePromptedRef.current = false;
-      } else if (showFailure && !cliFailurePromptedRef.current) {
-        cliFailurePromptedRef.current = true;
-        setCliError(info.message);
-      }
       return info;
     } catch (error) {
       const message = String(error);
@@ -123,10 +122,6 @@ function App() {
         message,
       };
       setCliInfo(info);
-      if (showFailure && !cliFailurePromptedRef.current) {
-        cliFailurePromptedRef.current = true;
-        setCliError(message);
-      }
       return info;
     } finally {
       setCliChecking(false);
@@ -155,28 +150,13 @@ function App() {
   const recheckCli = async () => {
     if (cliChecking || cliUpdating) return;
     void refreshWindow();
-    const info = await refreshCliInfo(false);
+    const info = await refreshCliInfo();
     if (info?.available) {
       setCliError(null);
-      if (settingsSection !== "chatContext") {
-        showToast(setToast, `CLI 已重新检测${info.version ? ` · ${info.version}` : ""}，尚未验证模型调用`);
-      }
+      showToast(setToast, `CLI 已重新检测${info.version ? ` · ${info.version}` : ""}，尚未验证模型调用`);
       void refreshCliUpdate();
     } else if (info) {
       setCliError(info.message);
-    }
-  };
-
-  const openContextPermissions = async () => {
-    if (openingContextPermissions) return;
-    setOpeningContextPermissions(true);
-    try {
-      await backend.openCodexContextPermissions();
-      showToast(setToast, "开启辅助功能后，返回此窗口即可查看授权状态");
-    } catch (error) {
-      showToast(setToast, String(error));
-    } finally {
-      setOpeningContextPermissions(false);
     }
   };
 
@@ -184,7 +164,7 @@ function App() {
     if (retryingDiaries || cliChecking || cliUpdating) return;
     setRetryingDiaries(true);
     try {
-      const info = await refreshCliInfo(false);
+      const info = await refreshCliInfo();
       if (!info?.available) {
         if (info) setCliError(info.message);
         return;
@@ -206,17 +186,19 @@ function App() {
     updateInFlightRef.current = true;
     setCliUpdating(true);
     setCliError(null);
+    const previousFailures = failedDiaryCount;
     setFailedDiaryCount(0);
     try {
       const result = await backend.updateCodexCli(cliUpdateInfo.path, cliUpdateInfo.currentVersion);
       setCliInfo(result.cli);
+      if (!result.retriedCount) setFailedDiaryCount(previousFailures);
       showToast(setToast, `CLI 已更新至 ${result.cli.version ?? "新版本"}${result.retriedCount > 0 ? `，正在重试 ${result.retriedCount} 篇日记` : ""}`);
       void refreshCliUpdate();
     } catch (error) {
       setCliError(cliUpdateFailure(String(error), cliInfo, cliUpdateInfo));
       const next = await backend.snapshot().catch(() => null);
       if (next) setFailedDiaryCount(next.failedDiaryCount);
-      void refreshCliInfo(false);
+      void refreshCliInfo();
       void refreshCliUpdate();
     } finally {
       updateInFlightRef.current = false;
@@ -228,27 +210,33 @@ function App() {
     const reason = feedbackHintRef.current.trim();
     setBusy("feedback");
     try {
-      const feedback: FeedbackRequest = { kind, reason };
-      const receipt = await backend.recordDesktopFeedback(feedback);
+      const target = feedbackTarget.current;
+      const feedback: FeedbackRequest = { kind, reason, localOnly: !target };
+      const receipt = await backend.recordDesktopFeedback(feedback, target);
       if (!isTauriRuntime()) {
         setSnapshot((current) => appendPreviewDiary(current, feedback));
       }
       feedbackHintRef.current = "";
       setFeedbackHint("");
-      showToast(setToast, receipt.contextWarning ? "已记录反馈；未读取聊天内容，日记将参考原因和近期日记" : "已静默留痕，Codex 正在写日记");
+      if (!receipt.diaryQueued) {
+        showToast(setToast, "已保存到本机日记");
+        if (isTauriRuntime()) await loadSnapshot();
+      } else {
+        showToast(setToast, receipt.contextWarning ? "反馈已记录，本次日记将参考原因和近期日记" : "反馈已记录，Codex 正在写日记");
+      }
     } catch (error) {
       showToast(setToast, String(error));
     } finally {
       setBusy(null);
       void refreshWindow();
     }
-  }, [refreshWindow]);
+  }, [loadSnapshot, refreshWindow]);
 
   useEffect(() => {
     void loadSnapshot();
     void refreshWindow();
-    void refreshCliInfo(true);
-  }, [loadSnapshot, refreshCliInfo, refreshWindow, view]);
+    void refreshCliInfo();
+  }, [loadSnapshot, refreshCliInfo, refreshWindow]);
 
   useEffect(() => {
     if (view !== "control" && !settingsSection) return;
@@ -280,6 +268,9 @@ function App() {
       unlistenOverlayCancel = unlisten;
     });
     void subscribeBackendEvents({
+      onOpenSettings: () => {
+        if (alive) setSettingsSection(current => current ?? "diary");
+      },
       onDiaryStart: () => {
         if (alive) setReflectionCount((count) => count + 1);
       },
@@ -305,7 +296,11 @@ function App() {
         setReflectionCount((count) => Math.max(0, count - 1));
         setSnapshot((current) =>
           current
-            ? { ...current, diaries: [diary, ...current.diaries.filter((item) => item.id !== diary.id)] }
+            ? {
+                ...current,
+                diaries: [diary, ...current.diaries.filter((item) => item.id !== diary.id)]
+                  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+              }
             : current,
         );
         showToast(setToast, "Codex 的新日记写好了");
@@ -322,8 +317,8 @@ function App() {
   }, [deliverFeedback, refreshWindow, refreshCliUpdate]);
 
   useEffect(() => {
-    if (settingsSection && !cliUpdating) {
-      void refreshCliInfo(false);
+    if (settingsSection === "cli" && !cliUpdating) {
+      void refreshCliInfo();
       void refreshCliUpdate();
     }
   }, [refreshCliInfo, refreshCliUpdate, settingsSection, cliUpdating]);
@@ -333,20 +328,12 @@ function App() {
     void backend.setWindowMode(mode);
   }, [view]);
 
-  useEffect(
-    () => () => {
-      if (actionPulseTimerRef.current !== null) {
-        window.clearTimeout(actionPulseTimerRef.current);
-      }
-    },
-    [],
-  );
-
+  const localOnly = Boolean(snapshot?.settings.localOnly);
   const status = useMemo(
-    () => appStatus(codexWindow, detecting, cliInfo, cliChecking, cliUpdateInfo, cliUpdating),
-    [cliChecking, cliInfo, codexWindow, detecting, cliUpdateInfo, cliUpdating],
+    () => appStatus(codexWindow, detecting, cliInfo, cliChecking, cliUpdateInfo, cliUpdating, localOnly),
+    [cliChecking, cliInfo, codexWindow, detecting, cliUpdateInfo, cliUpdating, localOnly],
   );
-  const ready = Boolean(codexWindow?.ok && codexWindow.found && cliInfo?.available && !cliUpdating);
+  const ready = Boolean(codexWindow && (localOnly || cliInfo) && !cliUpdating && !openingBook);
   const updateDisabled = cliChecking || updateChecking || reflectionCount > 0 || busy !== null || retryingDiaries;
   const updateControls = <CliUpdatePanel
     info={cliUpdateInfo} checking={updateChecking} updating={cliUpdating} disabled={updateDisabled}
@@ -355,26 +342,47 @@ function App() {
 
   const arm = async (kind: FeedbackKind) => {
     if (!ready || busy || !codexWindow) return;
-    if (actionPulseTimerRef.current !== null) {
-      window.clearTimeout(actionPulseTimerRef.current);
+    setToast(null);
+    setActiveAction(kind);
+    feedbackTarget.current = !localOnly && cliInfo?.available && codexWindow.found ? codexWindow : null;
+    if (!isTauriRuntime() || !codexWindow.found) {
+      setInlineGesture(kind);
+      setBusy("overlay");
+      return;
     }
-    setActionPulse(kind);
-    actionPulseTimerRef.current = window.setTimeout(() => {
-      setActionPulse(null);
-      actionPulseTimerRef.current = null;
-    }, kind === "correction" ? 520 : 1100);
     setBusy("arming");
     try {
-      if (isTauriRuntime()) {
-        setCodexWindow(await backend.armCodexOverlay(kind, codexWindow));
-        setBusy("overlay");
-      } else {
-        void deliverFeedback(kind);
-      }
+      await backend.armCodexOverlay(kind, codexWindow);
+      setBusy(current => current === "arming" ? "overlay" : current);
     } catch (error) {
       setBusy(null);
       showToast(setToast, String(error));
       void refreshWindow();
+    }
+  };
+
+  const openBook = async () => {
+    setOpeningBook(true);
+    try {
+      await prepareDiaryBook(snapshot?.diaries ?? []);
+      setView("diary");
+    } finally {
+      setOpeningBook(false);
+    }
+  };
+
+  const changeDiaryMode = async (localOnly: boolean) => {
+    if (!snapshot || settingsSaving) return;
+    setSettingsSaving(true);
+    try {
+      const settings = await backend.saveSettings({ ...snapshot.settings, localOnly });
+      setSnapshot(current => current && { ...current, settings });
+      await windowCheckInFlightRef.current;
+      await refreshWindow();
+    } catch (error) {
+      showToast(setToast, String(error));
+    } finally {
+      setSettingsSaving(false);
     }
   };
 
@@ -419,14 +427,8 @@ function App() {
 
   if (!snapshot) {
     return (
-      <div className="karma-app karma-app--boot">
-        <KarmaHeader
-          view="control"
-          diaryCount={0}
-          reflectionCount={0}
-          diaryDisabled
-          onToggleView={() => undefined}
-        />
+      <div className="karma-app karma-app--boot" data-macos={IS_MACOS || undefined}>
+        <KarmaHeader view="control" />
         <main className="boot-screen">
           {bootError ? (
             <div className="boot-screen__error" role="alert">
@@ -447,49 +449,46 @@ function App() {
   }
 
   return (
-    <div className={`karma-app karma-app--${view}`}>
-      <KarmaHeader
-        view={view}
-        diaryCount={snapshot.diaries.length}
-        reflectionCount={reflectionCount}
-        onOpenSettings={() => setSettingsSection("cli")}
-        onToggleView={() => setView(view === "diary" ? "control" : "diary")}
-      />
+    <div className={`karma-app karma-app--${view}`} data-macos={IS_MACOS || undefined}>
+      <KarmaHeader view={view} onOpenSettings={() => {
+        setToast(null);
+        setSettingsSection("diary");
+      }} />
 
       {view === "control" ? (
         <main className="control-view">
           <section className={`codex-status codex-status--${status.tone}`}>
-            <span className="codex-status__signal" aria-hidden="true" />
-            <div className="codex-status__copy">
-              <small>{cliUpdating || cliUpdateInfo?.status === "available" ? "CLI 更新" : "当前任务"}</small>
+            <span className="codex-status__lamp" aria-hidden="true" />
+            <div className="codex-status__copy" role="status" aria-atomic="true">
               <strong>{status.title}</strong>
-              <span>{status.detail}</span>
+              <span title={status.detail}>{status.detail}</span>
             </div>
-            {cliInfo && !cliInfo.available ? (
+            {status.action === "cli" && cliInfo ? (
               <button className="codex-status__action" type="button" onClick={() => setCliError(cliInfo.message)}>
                 查看解决方案
               </button>
-            ) : cliUpdating || cliUpdateInfo?.status === "available" ? (
+            ) : status.action === "update" ? (
               <button className="codex-status__action codex-status__action--update" type="button" disabled={cliUpdating || updateDisabled} onClick={() => cliUpdateInfo?.canUpdate ? void performCliUpdate() : setSettingsSection("cli")}>
                 {cliUpdating ? <LoaderCircle className="spin" size={13} /> : <Download size={13} />}
                 {cliUpdating ? "更新中…" : cliUpdateInfo?.canUpdate ? "一键更新" : "查看更新"}
               </button>
-            ) : codexWindow?.found && codexWindow.accessibilityGranted === false ? (
-              <button className="codex-status__action codex-status__action--settings" type="button" onClick={() => setSettingsSection("chatContext")}>去设置</button>
-            ) : (
-              <WorkPulseIcon />
-            )}
+            ) : status.action === "chat" ? (
+              <button className="codex-status__action codex-status__action--settings" type="button" onClick={() => setSettingsSection("chatContext")}>
+                {codexWindow?.accessibilityGranted === false ? "去设置" : "查看详情"}
+              </button>
+            ) : null}
             <button
               className="icon-button icon-button--quiet"
               type="button"
               onClick={() => {
                 void refreshWindow();
                 if (!cliUpdating) {
-                  void refreshCliInfo(false);
+                  void refreshCliInfo();
                   void refreshCliUpdate(true);
                 }
               }}
               disabled={detecting || cliChecking || updateChecking || cliUpdating}
+              aria-label="重新检测"
               title="重新检测"
             >
               <RefreshCw className={detecting || cliChecking || updateChecking ? "spin" : ""} size={17} />
@@ -505,10 +504,12 @@ function App() {
                 feedbackHintRef.current = event.target.value;
                 setFeedbackHint(event.target.value);
               }}
-              placeholder="可选：写一句原因"
+              placeholder="写下原因，或粘贴聊天摘录"
               aria-label="可选反馈原因"
-              maxLength={240}
+              maxLength={2000}
+              disabled={busy !== null}
             />
+            {!feedbackHint && <span className="feedback-hint__optional">选填</span>}
             {feedbackHint && (
               <button
                 type="button"
@@ -516,6 +517,7 @@ function App() {
                   feedbackHintRef.current = "";
                   setFeedbackHint("");
                 }}
+                disabled={busy !== null}
                 aria-label="清空原因"
                 title="清空"
               >
@@ -525,95 +527,89 @@ function App() {
           </label>
 
           <section className="karma-actions" aria-label="反馈操作">
-            <button
-              className={`karma-action karma-action--correction ${actionPulse === "correction" ? "is-activated" : ""}`}
-              type="button"
-              onClick={() => void arm("correction")}
-              disabled={!ready || busy !== null}
-            >
-              <span className="karma-action__icon has-reference-asset">
-                <img
-                  className="karma-action__asset karma-action__asset--correction"
-                  src={whipReference}
-                  alt=""
-                  aria-hidden="true"
-                />
-              </span>
-              <span className="karma-action__copy">
-                <small className="karma-action__eyebrow">CORRECT</small>
-                <strong>鞭策一下</strong>
-                <small>纠正方向</small>
-              </span>
-            </button>
-            <button
-              className={`karma-action karma-action--reward ${actionPulse === "reward" ? "is-activated" : ""}`}
-              type="button"
-              onClick={() => void arm("reward")}
-              disabled={!ready || busy !== null}
-            >
-              <span className="karma-action__icon">
-                <DrawPieIcon />
-              </span>
-              <span className="karma-action__copy">
-                <small className="karma-action__eyebrow">REWARD</small>
-                <strong>奖励一下</strong>
-                <small>画个大饼，现场兑现</small>
-              </span>
-            </button>
+            {(["correction", "reward"] as const).map(kind => (
+              <FeedbackAction
+                key={kind}
+                kind={kind}
+                active={activeAction === kind}
+                phase={busy}
+                disabled={!ready || busy !== null}
+                onSelect={arm}
+              />
+            ))}
           </section>
 
           <footer className="control-footer">
-            {failedDiaryCount > 0 ? (
+            {busy ? (
+              <span className="armed-state" role="status">
+                <LoaderCircle className="spin" size={14} />
+                {busy === "arming" ? "正在准备动效" : busy === "overlay" ? "按屏幕提示完成手势" : "正在保存反馈"}
+              </span>
+            ) : toast && !settingsSection && !cliError ? (
+              <span className="toast" role="status">{toast}</span>
+            ) : !localOnly && failedDiaryCount > 0 ? (
               <button className="failed-diary-retry" type="button" disabled={retryingDiaries || cliChecking || cliUpdating} onClick={() => void retryFailedDiaries()}>
-                重试失败日记（{failedDiaryCount}）
+                重试日记（{failedDiaryCount}）
               </button>
+            ) : reflectionCount > 0 ? (
+              <span className="armed-state" role="status"><LoaderCircle className="spin" size={14} />Codex 正在写日记</span>
             ) : (
-              <span>
-                {ready
-                  ? `${IS_MACOS ? "Codex" : "ChatGPT.exe"} · PID ${codexWindow?.processId}`
-                  : "等待 Codex 桌面窗口"}
+              <span className="control-target">
+                <PanelTop size={15} />
+                {isTauriRuntime() && codexWindow?.found ? "在 Codex 窗口操作" : "在本窗口操作"}
               </span>
             )}
-            {(busy || reflectionCount > 0) && (
-              <span className="armed-state">
-                <LoaderCircle className="spin" size={13} />
-                {reflectionCount > 0
-                  ? "Codex 正在写日记"
-                  : busy === "arming"
-                    ? "正在打开动效"
-                    : busy === "overlay"
-                      ? "请在 Codex 上点击"
-                      : "正在留痕"}
-              </span>
-            )}
+            <button
+              type="button"
+              className={`diary-command ${reflectionCount > 0 ? "is-writing" : ""}`}
+              onClick={() => void openBook()}
+              disabled={busy !== null || openingBook}
+            >
+              <DiaryTraceIcon />
+              <span className="diary-command__label">{openingBook ? "正在打开…" : "反省日记"}</span>
+              <span className="diary-command__count">{snapshot.diaries.length}</span>
+            </button>
           </footer>
         </main>
       ) : (
         <DiaryBook
           diaries={snapshot.diaries}
-          dataDir={snapshot.dataDir}
           onBack={() => setView("control")}
+        />
+      )}
+
+      {inlineGesture && (
+        <OverlayApp
+          initialKind={inlineGesture}
+          onFinish={action => {
+            setInlineGesture(null);
+            if (action) void deliverFeedback(action.kind);
+            else setBusy(null);
+          }}
         />
       )}
 
       {settingsSection && (
         <CodexSettingsDialog
-          initialSection={settingsSection}
+          section={settingsSection}
+          onSection={setSettingsSection}
+          localOnly={localOnly}
+          onModeChange={changeDiaryMode}
+          generating={reflectionCount > 0 || busy !== null || retryingDiaries}
           path={settingsPath}
           info={cliInfo}
           saving={settingsSaving || cliUpdating}
           checking={cliChecking || cliUpdating}
           updateControls={updateControls}
           windowInfo={codexWindow}
-          openingContextPermissions={openingContextPermissions}
-          onContextPermissions={() => void openContextPermissions()}
           onPathChange={setSettingsPath}
           onBrowse={() => void browseCodexCli()}
           onUseAutomatic={() => void persistCodexPath("")}
           onSave={() => void persistCodexPath(settingsPath)}
           onShowHelp={() => cliInfo && setCliError(cliInfo.message)}
           onUpdateHelp={() => cliInfo?.updateHelp && setCliError(cliInfo.updateHelp)}
-          onRecheck={() => void recheckCli()}
+          onCheckPermissions={refreshWindow}
+          onRecheck={recheckCli}
           onClose={() => setSettingsSection(null)}
         />
       )}
@@ -641,7 +637,7 @@ function App() {
         />
       )}
 
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && (view === "diary" || settingsSection || cliError) && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }
@@ -690,15 +686,18 @@ function CliUpdatePanel({ info, checking, updating, disabled, onCheck, onUpdate 
 }
 
 interface CodexSettingsDialogProps {
-  initialSection: SettingsSection;
+  section: SettingsSection;
+  onSection: (section: SettingsSection) => void;
+  localOnly: boolean;
+  onModeChange: (localOnly: boolean) => void;
+  generating: boolean;
   path: string;
   info: CodexCliInfo | null;
   saving: boolean;
   checking: boolean;
   updateControls: React.ReactNode;
   windowInfo: CodexWindowInfo | null;
-  openingContextPermissions: boolean;
-  onContextPermissions: () => void;
+  onCheckPermissions: () => Promise<CodexWindowInfo>;
   onPathChange: (path: string) => void;
   onBrowse: () => void;
   onUseAutomatic: () => void;
@@ -710,15 +709,18 @@ interface CodexSettingsDialogProps {
 }
 
 function CodexSettingsDialog({
-  initialSection,
+  section,
+  onSection,
+  localOnly,
+  onModeChange,
+  generating,
   path,
   info,
   saving,
   checking,
   updateControls,
   windowInfo,
-  openingContextPermissions,
-  onContextPermissions,
+  onCheckPermissions,
   onPathChange,
   onBrowse,
   onUseAutomatic,
@@ -728,98 +730,129 @@ function CodexSettingsDialog({
   onRecheck,
   onClose,
 }: CodexSettingsDialogProps) {
-  const contextSectionRef = useRef<HTMLElement>(null);
-  const granted = windowInfo?.accessibilityGranted;
-  useLayoutEffect(() => {
-    if (initialSection === "chatContext") {
-      contextSectionRef.current?.focus({ preventScroll: true });
-      contextSectionRef.current?.scrollIntoView({ block: "start" });
-    }
-  }, [initialSection]);
+  const chatUnavailable = section === "chatContext" && !localOnly &&
+    (!windowInfo?.found || windowInfo.accessibilityGranted === false || Boolean(windowInfo.contextWarning));
+  const sections = [
+    { id: "diary", label: "日记" },
+    { id: "chatContext", label: "聊天读取" },
+    { id: "cli", label: "Codex CLI" },
+  ] as const;
 
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
+      if (!saving && event.target === event.currentTarget) onClose();
     }}>
-      <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <section
+        className="settings-dialog"
+        onKeyDown={event => { if (event.key === "Escape" && !saving) onClose(); }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+      >
         <header className="dialog-header">
           <div>
-            <small>SETTINGS</small>
-            <h2 id="settings-title">Codex CLI</h2>
+            <h2 id="settings-title">设置</h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="关闭设置" title="关闭">
+          <div className="settings-sections" role="group" aria-label="设置分类">
+            {sections.map(item => (
+              <button type="button" key={item.id} aria-pressed={item.id === section} onClick={() => onSection(item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <button type="button" autoFocus onClick={onClose} disabled={saving} aria-label="关闭设置" title="关闭">
             <X size={18} />
           </button>
         </header>
 
-        <div className="settings-dialog__content">
-          <p className="settings-dialog__recommendation">
-            使用新模型前建议更新 CLI。更新成功后会自动重试失败日记，无需重新奖惩。
-          </p>
-
-          <div className={`cli-detection ${info?.available ? "is-ready" : "is-unavailable"}`}>
-            {info?.available ? <Check size={16} /> : <LoaderCircle className={!info ? "spin" : ""} size={16} />}
-            <div>
-              <strong>{info ? parseCodexIssue(info.message).summary : "正在自动检测 Codex CLI"}</strong>
-              {info?.available && <span>版本：{info.version ?? "未能读取版本"}</span>}
-              {info?.path && <span title={info.path}>{info.path}</span>}
-              {info?.updateHelp && (
-                <button className="cli-detection__help" type="button" onClick={onUpdateHelp}>查看更新帮助</button>
-              )}
-              {info && !info.available && (
-                <button className="cli-detection__help" type="button" onClick={onShowHelp}>
-                  查看并复制解决提示
-                </button>
-              )}
-            </div>
-          </div>
-
-          {updateControls}
-
-          {IS_MACOS && (
-            <section ref={contextSectionRef} tabIndex={-1} className={`context-access ${granted === false ? "context-access--warning" : ""}`} aria-labelledby="context-access-title" aria-describedby="context-access-description">
-              <strong id="context-access-title">让日记参考当前聊天（可选）</strong>
-              <p id="context-access-description" role="status">
-                {granted === true ? "辅助功能已授权。" : granted === false ? "当前运行的应用尚未获得辅助功能权限。奖惩仍可正常使用。" : windowInfo?.error ?? (windowInfo ? "未取得辅助功能授权状态。" : "正在检测辅助功能权限…")}
-              </p>
-              {granted === true && <small>{windowInfo?.contextWarning ?? (windowInfo?.found ? "日记可以参考当前聊天。" : "打开 Codex 聊天窗口后，日记即可参考聊天内容。")}</small>}
-              {granted === false && <>
-                <button className="dialog-button dialog-button--primary" type="button" onClick={onContextPermissions} disabled={openingContextPermissions}>
-                  {openingContextPermissions ? "正在打开…" : "打开辅助功能设置"}
-                </button>
-                <small>开启系统提示的应用后返回，此处会自动更新。若已开启，可退出并重新打开当前版本。</small>
-              </>}
-            </section>
+        <div className="settings-dialog__content" key={section}>
+          {section === "diary" && (
+            <fieldset className="diary-mode" disabled={saving || generating}>
+              <legend>反馈完成后</legend>
+              <label>
+                <input type="radio" name="mode" checked={!localOnly} onChange={() => onModeChange(false)} />
+                <span><strong>让 Codex 写日记</strong>由本机 CLI 配置的服务参考反馈、可读取的聊天、最近三篇和至多一篇相关旧日记。窗口或 CLI 不可用时仅在本机记录。</span>
+              </label>
+              <label>
+                <input type="radio" name="mode" checked={localOnly} onChange={() => onModeChange(true)} />
+                <span><strong>仅在本机记录</strong>将奖惩和填写的内容保存在本机。之后生成日记时也会跳过这些记录。</span>
+              </label>
+              {generating && <small>本次操作完成后即可切换记录方式。</small>}
+            </fieldset>
           )}
+          {section === "chatContext" && (localOnly ? (
+            <p className="settings-dialog__recommendation">本机记录模式已暂停聊天读取。要让日记参考聊天，请在「日记」中选择「让 Codex 写日记」。</p>
+          ) : (
+            <ChatContextAccess info={windowInfo} onCheck={onCheckPermissions} macOS={IS_MACOS} />
+          ))}
+          {section === "cli" && (
+            <>
+              <p className="settings-dialog__recommendation">
+                使用新模型前建议更新 CLI。更新成功后会自动重试失败日记，无需重新奖惩。
+              </p>
 
-          <label className="settings-field">
-            <span>手动指定 CLI（可选）</span>
-            <div className="settings-path-row">
-              <input
-                type="text"
-                value={path}
-                onChange={(event) => onPathChange(event.target.value)}
-                placeholder="留空时自动检测"
-                spellCheck={false}
-              />
-              <button type="button" onClick={onBrowse} title="浏览文件">
-                <FolderOpen size={17} />
-                浏览
-              </button>
-            </div>
-          </label>
+              <div className={`cli-detection ${info?.available ? "is-ready" : "is-unavailable"}`}>
+                {info?.available ? <Check size={16} /> : <LoaderCircle className={!info ? "spin" : ""} size={16} />}
+                <div>
+                  <strong>{info ? parseCodexIssue(info.message).summary : "正在自动检测 Codex CLI"}</strong>
+                  {info?.available && <span>版本：{info.version ?? "未能读取版本"}</span>}
+                  {info?.path && <span title={info.path}>{info.path}</span>}
+                  {info?.updateHelp && (
+                    <button className="cli-detection__help" type="button" onClick={onUpdateHelp}>查看更新帮助</button>
+                  )}
+                  {info && !info.available && (
+                    <button className="cli-detection__help" type="button" onClick={onShowHelp}>
+                      查看并复制解决提示
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {updateControls}
+
+              <label className="settings-field">
+                <span>手动指定 CLI（可选）</span>
+                <div className="settings-path-row">
+                  <input
+                    type="text"
+                    value={path}
+                    onChange={(event) => onPathChange(event.target.value)}
+                    placeholder="留空时自动检测"
+                    spellCheck={false}
+                  />
+                  <button type="button" onClick={onBrowse} title="浏览文件">
+                    <FolderOpen size={17} />
+                    浏览
+                  </button>
+                </div>
+              </label>
+            </>
+          )}
         </div>
 
         <footer className="dialog-actions">
-          <button className="dialog-button dialog-button--quiet" type="button" onClick={onRecheck} disabled={checking || saving}>
-            {checking ? "检测中…" : "重新检测"}
-          </button>
-          <button className="dialog-button dialog-button--quiet" type="button" onClick={onUseAutomatic} disabled={saving}>
-            自动检测
-          </button>
-          <button className="dialog-button dialog-button--primary" type="button" onClick={onSave} disabled={saving}>
-            {saving ? "保存中…" : "保存"}
-          </button>
+          {section !== "cli" ? (
+            <button
+              className={chatUnavailable ? "dialog-button dialog-button--quiet" : "dialog-button dialog-button--primary"}
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+            >
+              {chatUnavailable ? "稍后再说" : "完成"}
+            </button>
+          ) : (
+            <>
+              <button className="dialog-button dialog-button--quiet" type="button" onClick={onRecheck} disabled={checking || saving}>
+                {checking ? "检测中…" : "重新检测"}
+              </button>
+              <button className="dialog-button dialog-button--quiet" type="button" onClick={onUseAutomatic} disabled={saving}>
+                自动检测
+              </button>
+              <button className="dialog-button dialog-button--primary" type="button" onClick={onSave} disabled={saving}>
+                {saving ? "保存中…" : "保存"}
+              </button>
+            </>
+          )}
         </footer>
       </section>
     </div>
@@ -878,7 +911,7 @@ function CodexErrorDialog({ message, onCopy, onOpenSettings, onRetry, onRetryDia
             </details>
           )}
           {failedDiaryCount > 0 && (
-            <p>本次运行有 {failedDiaryCount} 篇日记待重试。处理后点击“重试日记”，无需重新奖惩；关闭应用后待重试任务不会保留。</p>
+            <p>有 {failedDiaryCount} 篇日记待重试。重启后仍能续写，届时会用原来的反馈和日记片段。</p>
           )}
           {issue.kind === "updateFailure" && (
             <details className="cli-repair-options">
@@ -917,85 +950,36 @@ function CodexErrorDialog({ message, onCopy, onOpenSettings, onRetry, onRetryDia
 
 interface KarmaHeaderProps {
   view: View;
-  diaryCount: number;
-  reflectionCount: number;
-  diaryDisabled?: boolean;
   onOpenSettings?: () => void;
-  onToggleView: () => void;
 }
 
-function KarmaHeader({
-  view,
-  diaryCount,
-  reflectionCount,
-  diaryDisabled = false,
-  onOpenSettings,
-  onToggleView,
-}: KarmaHeaderProps) {
-  const handleDragRegionDoubleClick = (target: EventTarget | null) => {
-    if (target instanceof HTMLElement && target.closest("button")) return;
-    void toggleMainWindowMaximize();
-  };
+function KarmaHeader({ view, onOpenSettings }: KarmaHeaderProps) {
+  if (IS_MACOS && view === "diary") return null;
 
-  if (view === "diary") {
-    return (
-      <header className="karma-header karma-header--diary">
-        <div
-          className="diary-titlebar__brand"
-          data-tauri-drag-region
-          onDoubleClick={(event) => handleDragRegionDoubleClick(event.target)}
-        >
+  return (
+    <header className={`karma-header karma-header--${view}`} data-tauri-drag-region="deep">
+      {!IS_MACOS && (view === "diary" ? (
+        <div className="diary-titlebar__brand">
           <Brand compact />
           <span>VibeKarma</span>
         </div>
-        <div
-          className="karma-header__drag-region"
-          data-tauri-drag-region
-          onDoubleClick={(event) => handleDragRegionDoubleClick(event.target)}
-        />
-        <WindowControls />
-      </header>
-    );
-  }
-
-  return (
-    <header className="karma-header karma-header--control">
-      <div
-        className="karma-header__leading"
-        data-tauri-drag-region
-        onDoubleClick={(event) => handleDragRegionDoubleClick(event.target)}
-      >
-        <Brand />
-      </div>
-      <div
-        className="karma-header__drag-region"
-        data-tauri-drag-region
-        onDoubleClick={(event) => handleDragRegionDoubleClick(event.target)}
-      />
-      {onOpenSettings && (
+      ) : (
+        <div className="karma-header__leading">
+          <Brand />
+        </div>
+      ))}
+      {view === "control" && onOpenSettings && (
         <button
           className="header-settings"
           type="button"
           onClick={onOpenSettings}
-          title="Codex CLI 设置"
-          aria-label="打开 Codex CLI 设置"
+          title={IS_MACOS ? "设置 (⌘,)" : "设置"}
+          aria-label="打开设置"
         >
           <Settings2 size={17} />
         </button>
       )}
-      <button
-        className={`diary-command ${reflectionCount > 0 ? "is-writing" : ""}`}
-        type="button"
-        onClick={onToggleView}
-        disabled={diaryDisabled}
-        title="反省日记"
-        aria-label={`反省日记，${diaryCount} 篇`}
-      >
-        <DiaryTraceIcon />
-        <span className="diary-command__label">反省日记</span>
-        <span className="diary-command__count">{diaryCount}</span>
-      </button>
-      <WindowControls />
+      {!IS_MACOS && <WindowControls />}
     </header>
   );
 }
@@ -1126,6 +1110,13 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
   }
 }
 
+interface AppStatus {
+  title: string;
+  detail: string;
+  tone: "ready" | "checking" | "offline" | "update";
+  action?: "cli" | "chat" | "update";
+}
+
 function appStatus(
   info: CodexWindowInfo | null,
   detecting: boolean,
@@ -1133,21 +1124,22 @@ function appStatus(
   cliChecking: boolean,
   updateInfo: CodexCliUpdateInfo | null,
   updating: boolean,
-) {
-  if (updating) return { tone: "checking", title: "正在更新 Codex CLI", detail: "更新完成后会自动重试失败日记" };
-  if (cliChecking && !cliInfo) return { tone: "checking", title: "正在检查 Codex CLI", detail: "确认日记功能是否可用" };
-  if (cliInfo && !cliInfo.available) {
-    return { tone: "offline", title: "Codex CLI 需要处理", detail: "点击查看解决方案" };
-  }
+  localOnly: boolean,
+): AppStatus {
+  if (updating) return { tone: "checking", title: "正在更新 CLI", detail: "完成后会重新检测", action: "update" };
+  if (detecting && !info) return { tone: "checking", title: "正在寻找 Codex", detail: "正在检测桌面窗口" };
+  if (localOnly) return { tone: "ready", title: "仅在本机记录", detail: "奖惩和填写的内容会保存到反省日记" };
+  if (cliChecking && !cliInfo) return { tone: "checking", title: "正在检查 Codex CLI", detail: "正在检测日记生成功能" };
+  if (!cliInfo?.available) return { tone: "update", title: "Codex CLI 不可用", detail: "你可以先在本机记录反馈", action: "cli" };
+  if (!info?.ok) return { tone: "offline", title: "窗口检测失败", detail: "可以在本窗口操作，反馈会保存在本机", action: "chat" };
+  if (!info.found) return { tone: "update", title: "等待 Codex 窗口", detail: "可以在本窗口操作，反馈会保存在本机" };
+  if (info.accessibilityGranted === false) return { tone: "update", title: "Codex 已连接", detail: "辅助功能未授权，日记将参考填写的原因和近期日记", action: "chat" };
+  if (info.contextWarning) return { tone: "update", title: "Codex 已连接", detail: "暂时读不到聊天，日记将参考填写的原因和近期日记", action: "chat" };
   if (updateInfo?.status === "available") return {
     tone: "update", title: "Codex CLI 有新版本",
-    detail: `${updateInfo.currentVersion} → ${updateInfo.latestVersion} · 建议更新后使用新模型`,
+    detail: `${updateInfo.currentVersion} → ${updateInfo.latestVersion} · 可继续使用当前版本`, action: "update",
   };
-  if (detecting && !info) return { tone: "checking", title: "正在寻找 Codex", detail: "检查桌面窗口" };
-  if (!info?.found) return { tone: "offline", title: "没有找到 Codex", detail: "请先打开 Codex 桌面客户端" };
-  if (info.accessibilityGranted === false) return { tone: "ready", title: "Codex 已就绪", detail: "奖惩可正常使用，可在设置中让日记参考当前聊天" };
-  if (info.contextWarning) return { tone: "ready", title: "Codex 已就绪", detail: "当前聊天暂时无法读取，日记将参考反馈原因和近期日记" };
-  return { tone: "ready", title: "Codex 已就绪", detail: "动效结束后会静默写入日记" };
+  return { tone: "ready", title: "Codex 已连接", detail: "已读取窗口文字，日记可以参考当前聊天" };
 }
 
 function emptyWindow(error: string): CodexWindowInfo {
@@ -1174,16 +1166,21 @@ function appendPreviewDiary(snapshot: AppSnapshot | null, feedback: FeedbackRequ
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
     kind: reward ? "奖励日记" : "挨打日记",
-    title: reward ? "奖励日记：被看见的是这次判断" : "挨打日记：偏差比解释更值得处理",
+    title: reward ? "奖励日记：留一小块" : "挨打日记：暂缓发表",
     body: reward
-      ? "这次印章落下时，我先想到的不是一句感谢，而是刚才那次判断终于没有越过任务边界。被认可的应该是具体选择，不是运气。\n\n接下来仍要把验证做完，不能拿一次肯定预支下一次结果。"
-      : "鞭痕提醒我，刚才真正需要处理的是偏差，而不是怎样解释偏差。越早承认方向错了，留给修正的空间越大。\n\n我得回到事实和最新指令上，让后续动作替我回答。",
+      ? "我决定把这张饼留到下次挨骂的时候吃。\n\n写到「骂」字的时候吃完了。"
+      : "我有一段特别好的辩词。刚刚还有。\n\n等一下，我想起来了。\n\n算了，刚才忘掉它的时候可能是我今天判断力最好的一秒。",
     reason: feedback.reason || null,
-    path: `${snapshot.dataDir}\\vibekarma.sqlite3`,
+    path: snapshot.diaries[0]?.path ?? "",
     threadId: "codex-desktop",
     turnId: null,
     generatedByCodex: true,
   };
+  if (feedback.localOnly) {
+    diary.title = diary.kind;
+    diary.body = feedback.reason || (reward ? "今天收到一个画好的大饼。" : "今天收到了一次鞭策。");
+    diary.generatedByCodex = false;
+  }
   return { ...snapshot, diaries: [diary, ...snapshot.diaries] };
 }
 

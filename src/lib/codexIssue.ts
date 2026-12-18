@@ -16,12 +16,12 @@ export function parseCodexIssue(value: string): CodexIssueText {
   const marker = `\n\n${CODEX_SUPPORT_PROMPT_MARKER}\n`;
   const index = value.indexOf(marker);
   if (index < 0) {
-    const text = value.trim();
+    const text = redactCredentials(value.trim());
     return { summary: text, prompt: text, copyable: false, kind: kind ?? "internal" };
   }
   return {
-    summary: value.slice(0, index).trim(),
-    prompt: value.slice(index + marker.length).trim(),
+    summary: redactCredentials(value.slice(0, index).trim()),
+    prompt: redactCredentials(value.slice(index + marker.length).trim()),
     copyable: true,
     kind: kind ?? "setup",
   };
@@ -35,7 +35,7 @@ export function cliUpdateFailure(
   const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent;
   const source = cli?.source === "desktopBundled" ? "桌面客户端内置 CLI"
     : cli?.source === "userConfigured" ? "手动指定 CLI" : cli?.source === "externalCli" ? "外部 CLI" : "尚未确认";
-  const details = redactCredentials(parseCodexIssue(error).summary);
+  const details = parseCodexIssue(error).summary;
   const context = [
     `操作系统：${/Macintosh|Mac OS X/i.test(userAgent) ? "macOS" : /Windows/i.test(userAgent) ? "Windows" : "其他"}`,
     `来源：${source}`,
@@ -44,16 +44,18 @@ export function cliUpdateFailure(
     `目标版本：${update?.latestVersion ?? "未能获取"}`,
     `安装方式：${update?.method ?? "尚未确认，请先核实"}`,
   ].join("\n");
-  const summary = `CLI 更新未完成。失败日记仍保留在本次运行中，可以修复后重试。\n\n${details}`;
-  const prompt = `我在使用 VibeKarma，一键更新 Codex CLI 失败，请帮我在这台电脑上排查并修复。\n\n${context}\n\n错误详情：\n${details}\n\n请按以下步骤处理：\n1. 核实上述实际路径、安装方式和当前版本，检查网络、代理、下载服务以及安装目录权限。浏览器能访问不代表更新命令也能访问；需要代理时请确认命令使用了正确的代理。\n2. 外部 CLI 按原安装方式更新；如果路径属于 Codex 桌面客户端内部，请更新桌面客户端或配置外部 CLI，不要直接替换内部文件。不要只更新 PATH 中的另一份 CLI。\n3. 对实际路径运行 --version 和 exec --help 验证。不要擅自切换模型、改写 Provider 或输出密钥、登录凭据。\n4. 修复后让我回到 VibeKarma 点击“重新检测”，再点击“重试日记”；无需重新奖惩。待重试任务仅保留在本次应用运行期间。`;
-  return `[VIBEKARMA_CODEX_ISSUE:updateFailure]\n${summary}\n\n${CODEX_SUPPORT_PROMPT_MARKER}\n${redactCredentials(prompt)}`;
+  const summary = `CLI 更新未完成。待重试的日记已保存在本机，修复后可以续写。\n\n${details}`;
+  const prompt = `我在使用 VibeKarma，一键更新 Codex CLI 失败，请帮我在这台电脑上排查并修复。\n\n${context}\n\n错误详情：\n${details}\n\n请按以下步骤处理：\n1. 核实上述实际路径、安装方式和当前版本，检查网络、代理、下载服务以及安装目录权限。浏览器能访问不代表更新命令也能访问；需要代理时请确认命令使用了正确的代理。\n2. 外部 CLI 按原安装方式更新；如果路径属于 Codex 桌面客户端内部，请更新桌面客户端或配置外部 CLI，不要直接替换内部文件。不要只更新 PATH 中的另一份 CLI。\n3. 对实际路径运行 --version 和 exec --help 验证。不要擅自切换模型、改写 Provider 或输出密钥、登录凭据。\n4. 修复后让我回到 VibeKarma 点击“重新检测”，再点击“重试日记”；无需重新奖惩。重启应用后仍可重试。`;
+  return redactCredentials(`[VIBEKARMA_CODEX_ISSUE:updateFailure]\n${summary}\n\n${CODEX_SUPPORT_PROMPT_MARKER}\n${prompt}`);
 }
 
 function redactCredentials(value: string): string {
   return value
+    .replace(/\/(?:Users|home)\/[^/\r\n]+(?=\/)/g, "~")
+    .replace(/[A-Z]:\\Users\\[^\\\r\n]+(?=\\)/gi, "%USERPROFILE%")
     .replace(/\bsk-[a-zA-Z0-9_-]+/g, "[已隐藏密钥]")
     .replace(/(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;]+/gi, "$1[已隐藏]")
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[=:]\s*["']?)[^\s"'&,;]+/gi, "$1[已隐藏]")
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token)["']?\s*[=:]\s*["']?)[^\s"'&,;]+/gi, "$1[已隐藏]")
     .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[已隐藏凭据]@");
 }
 

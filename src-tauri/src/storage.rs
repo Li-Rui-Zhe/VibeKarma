@@ -1,3 +1,9 @@
+mod memory;
+mod queue;
+pub use queue::ClaimedDiary;
+#[cfg(any(windows, test))]
+mod migration;
+
 use std::{
     fs::{self, OpenOptions},
     io::Write,
@@ -22,6 +28,24 @@ pub struct Storage {
 }
 
 impl Storage {
+    pub fn for_app(default_root: PathBuf) -> Result<Self, String> {
+        if let Some(root) = std::env::var_os("VIBEKARMA_DATA_DIR").filter(|value| !value.is_empty())
+        {
+            return Self::new(root.into());
+        }
+        let storage = Self::new(default_root)?;
+        #[cfg(windows)]
+        if let Err(error) = storage.import_windows_data(Path::new(r"D:\VibeKarmaData")) {
+            // A damaged legacy store must not block access to the current one.
+            // No completion marker was written, so the next launch can retry.
+            let _ = storage.append_event(&serde_json::json!({
+                "type": "legacy_import_failed",
+                "error": error,
+            }));
+        }
+        Ok(storage)
+    }
+
     pub fn new(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&root)
             .map_err(|error| format!("无法创建 VibeKarma 数据目录：{error}"))?;
@@ -35,6 +59,7 @@ impl Storage {
         };
         let mut connection = storage.open_database()?;
         initialize_database(&connection)?;
+        memory::initialize(&mut connection).map_err(|e| format!("无法初始化日记索引：{e}"))?;
         storage.migrate_legacy_diaries(&mut connection)?;
         Ok(storage)
     }
@@ -87,8 +112,17 @@ impl Storage {
             .write_lock
             .lock()
             .map_err(|_| "日记数据库写锁已损坏".to_owned())?;
-        let entry = DiaryEntry {
-            id: Uuid::new_v4().to_string(),
+        let entry = self.entry(Uuid::new_v4().to_string(), draft);
+        let mut connection = self.open_database()?;
+        let tx = connection.transaction().map_err(|e| e.to_string())?;
+        insert_diary(&tx, &entry, false)?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(entry)
+    }
+
+    fn entry(&self, id: String, draft: DiaryDraft) -> DiaryEntry {
+        DiaryEntry {
+            id,
             created_at: draft.created_at,
             kind: draft.kind,
             title: draft.title,
@@ -98,10 +132,7 @@ impl Storage {
             thread_id: draft.thread_id,
             turn_id: draft.turn_id,
             generated_by_codex: draft.generated_by_codex,
-        };
-        let connection = self.open_database()?;
-        insert_diary(&connection, &entry, false)?;
-        Ok(entry)
+        }
     }
 
     fn open_database(&self) -> Result<Connection, String> {
@@ -110,11 +141,14 @@ impl Storage {
     }
 
     fn read_diaries(&self) -> Result<Vec<DiaryEntry>, String> {
-        let connection = self.open_database()?;
+        self.read_entries(&self.open_database()?)
+    }
+
+    fn read_entries(&self, connection: &Connection) -> Result<Vec<DiaryEntry>, String> {
         let mut statement = connection
             .prepare(
                 "SELECT id, created_at, kind, title, body, reason, thread_id, turn_id, generated_by_codex
-                 FROM diaries ORDER BY created_at DESC",
+                 FROM diaries ORDER BY created_at DESC, rowid DESC",
             )
             .map_err(|error| format!("无法读取日记数据库：{error}"))?;
         let rows = statement
@@ -161,6 +195,10 @@ fn initialize_database(connection: &Connection) -> Result<(), String> {
         .execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA foreign_keys = ON;
+             CREATE TABLE IF NOT EXISTS pending_diaries (
+               id TEXT PRIMARY KEY,
+               payload TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS diaries (
                id TEXT PRIMARY KEY,
                created_at TEXT NOT NULL,
@@ -187,7 +225,7 @@ fn insert_diary(
     } else {
         "INSERT"
     };
-    connection
+    let inserted = connection
         .execute(
             &format!(
                 "{verb} INTO diaries
@@ -206,8 +244,18 @@ fn insert_diary(
                 i64::from(entry.generated_by_codex),
             ],
         )
-        .map(|_| ())
-        .map_err(|error| format!("无法写入日记数据库：{error}"))
+        .map_err(|error| format!("无法写入日记数据库：{error}"))?;
+    if inserted == 1 && entry.generated_by_codex {
+        memory::index(
+            connection,
+            &entry.id,
+            &entry.title,
+            entry.reason.as_deref(),
+            &entry.body,
+        )
+        .map_err(|e| format!("无法更新日记索引：{e}"))?;
+    }
+    Ok(())
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -215,7 +263,18 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .parent()
         .ok_or_else(|| "目标文件没有父目录".to_owned())?;
     fs::create_dir_all(parent).map_err(|error| format!("无法创建父目录：{error}"))?;
-    fs::write(path, bytes).map_err(|error| format!("无法写入目标文件：{error}"))
+    let temp = parent.join(format!(".{}.tmp", Uuid::new_v4()));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = fs::File::create_new(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result.map_err(|error| format!("无法写入目标文件：{error}"))
 }
 
 #[cfg(test)]
@@ -227,8 +286,9 @@ mod tests {
 
     #[test]
     fn sqlite_diary_round_trip_keeps_first_person_text() {
-        let connection = Connection::open_in_memory().expect("内存数据库应可用");
+        let mut connection = Connection::open_in_memory().expect("内存数据库应可用");
         initialize_database(&connection).expect("应能建表");
+        super::memory::initialize(&mut connection).unwrap();
         let diary = DiaryEntry {
             id: "diary-1".to_owned(),
             created_at: "2026-07-20T15:26:00+08:00".to_owned(),

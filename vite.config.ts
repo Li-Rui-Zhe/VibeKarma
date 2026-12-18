@@ -26,6 +26,7 @@ export default defineConfig({
       "react",
       "react/jsx-dev-runtime",
       "react/jsx-runtime",
+      "react-dom",
       "react-dom/client",
       "react-markdown",
       "react-pageflip",

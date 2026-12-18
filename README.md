@@ -15,7 +15,7 @@
 
 [下载](#下载安装) · [演示](#动态演示) · [上手](#快速开始) · [FAQ](#常见问题) · [开发](docs/DEVELOPMENT.md)
 
-**当前版本：[v0.2.1](https://github.com/Li-Rui-Zhe/VibeKarma/releases/tag/v0.2.1)** · Mac 聊天权限可选，授权后自动刷新
+[下载已发布版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases/latest) · [当前源码 v0.3.0 的变化](docs/releases/v0.3.0.md)
 
 </div>
 
@@ -27,7 +27,7 @@
 
 有时候，你只让它改一行，它却顺手重写了半个项目，你想让它长点记性。
 
-**VibeKarma 把这些时刻做成了一个桌面小玩具：** 在 Codex 窗口上甩一下鞭子，或亲手画一个真的会出现的饼，然后让本机 Codex CLI 把这次经历写成第一人称日记。
+在 Codex 窗口上甩一下鞭子，或亲手画一个饼。你可以只把反馈留在电脑上，也可以让本机 Codex CLI 把这次经历写成第一人称日记。
 
 | 功能 | 你可以做什么 |
 | :--- | :--- |
@@ -55,7 +55,14 @@
 
 ### 📖 它的反省，装订成册
 
-奖励和挨打分开记录。每篇日记都用 Codex 的第一人称写下，支持筛选、翻页与长文自动分页。
+上次你让它改一个逗号，它重写了半段。这次你夸它终于忍住了，它可能还在想那两个空格。
+
+> 那个逗号旁边有两个空格。<br />
+> 我看见了。<br />
+> 我换完逗号就走了，带着两个空格还活在世上的消息，领了一张饼。<br />
+> 现在有点睡不着。到底为什么有两个。
+
+日记可以按奖励或挨打筛选。点顶部的阅读布局按钮，在双页翻书和单栏阅读之间切换。
 
 <p align="center">
   <img src="docs/media/diary.gif" alt="反省日记展开、翻页，以及按奖励类型筛选的演示" width="900" />
@@ -66,57 +73,58 @@
 
 <br />
 
-使用新模型前，可以先检查本机 CLI。识别到支持的安装方式后，一键更新并验证实际调用的版本；更新成功会自动重试本次运行中失败的日记。
+使用新模型前，可以先检查本机 CLI。识别到支持的安装方式后，一键更新并验证实际调用的版本；更新成功会自动重试待写的日记。
 
 <p align="center">
   <img src="docs/media/cli-update.gif" alt="旧版 CLI 的更新提示、更新中状态和更新后的设置面板演示" width="640" />
 </p>
 
-更新失败会弹出可复制的排查说明，包含版本、安装方式、实际路径和错误详情，方便发给 Codex 继续处理。
+更新失败会弹出可复制的排查说明，包含版本、安装方式、CLI 路径和错误详情。复制的文字会隐藏常见凭据，并将用户主目录缩写为 `~` 或 `%USERPROFILE%`。
 
 </details>
 
 ### 🍎 让日记参考当前聊天
 
-Mac 上点击「去设置」，会直接定位到聊天权限卡片。允许辅助功能后切回应用，卡片会显示「辅助功能已授权」，主页上的「去设置」随即消失。你也可以跳过授权，继续奖惩和写日记。
+Mac 上点「去设置」→「打开辅助功能设置」。卡片会显示「等待开启」，切回来自动检测。看到「读取正常」就能参考聊天了。「未生效」时可以从卡片定位当前应用，核对系统里勾选的版本。Windows 在「设置 → 聊天读取」直接查看读取结果。
 
 <p align="center">
   <img src="docs/media/mac-chat-permission.gif" alt="Mac 控制台打开聊天权限卡片，授权后卡片恢复常态，返回主页时设置入口消失" width="580" />
 </p>
 
-> 演示使用当前项目界面和实际交互动效；会话背景、日记内容、CLI 更新结果和权限切换使用演示数据。GIF 不含声音。素材说明见 [展示素材](docs/media/README.md)。
+> 演示使用当前项目界面和实际交互动效；日记、连接状态、CLI 更新和权限切换使用演示数据。GIF 不含声音。素材说明见 [展示素材](docs/media/README.md)。
 
 <img src="docs/media/divider.svg" alt="" width="100%" />
 
 ## 下载安装
 
-**[→ 下载 v0.2.1](https://github.com/Li-Rui-Zhe/VibeKarma/releases/tag/v0.2.1)** · [查看版本说明](docs/releases/v0.2.1.md)
+**[下载最新正式版](https://github.com/Li-Rui-Zhe/VibeKarma/releases/latest)** · [v0.3.0 版本说明](docs/releases/v0.3.0.md)
 
-打开对应版本，展开页面下方的 **Assets**，选择与你的设备匹配的安装包：
+展开 Release 下方的 **Assets**，按文件名末尾选择。首页演示对应当前源码，下载版的功能以该 Release 说明为准。
 
-| 设备 | 安装包 | 说明 |
+| 设备 | 文件名末尾 | 用途 |
 | :--- | :--- | :--- |
-| Windows x64 | `VibeKarma_0.2.1_x64-setup.exe` | 常规安装，优先选这个。 |
-| Windows x64 | `VibeKarma_0.2.1_x64_en-US.msi` | 适用于 MSI 安装或企业部署。 |
-| Mac · Apple Silicon | `VibeKarma_0.2.1_aarch64.dmg` | M 系列芯片。 |
-| Mac · Intel | `VibeKarma_0.2.1_x64.dmg` | Intel 芯片。 |
+| Windows x64 | `_x64-setup.exe` | 常规安装 |
+| Windows x64 | `_x64_en-US.msi` | MSI 安装或企业部署 |
+| Mac · Intel 和 Apple Silicon | `_universal.dmg` | v0.3.0 通用安装包 |
 
-安装包目前尚未签名，Windows SmartScreen 或 macOS Gatekeeper 可能显示提醒。各下载版本的功能请以对应 Release 说明为准。
+下载 v0.2.1 时，M 系列 Mac 选 `_aarch64.dmg`，Intel Mac 选 `_x64.dmg`。Windows 包未签名。v0.3.0 的 Mac 应用采用临时签名，尚无 Developer ID 签名和公证。系统首次打开可能显示安全提醒。
 
 ### 🍎 Mac 安装与注意事项
 
-1. 在“关于本机”查看芯片，选择对应的 DMG，将 **VibeKarma.app** 拖入“应用程序”，再从“应用程序”启动。
+1. 打开 DMG，将 **VibeKarma.app** 拖入“应用程序”，再从“应用程序”启动。
 2. 首次打开若提示开发者无法验证，确认来自本仓库后，按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在“系统设置 → 隐私与安全性”中选择“仍要打开”。
 3. 读取聊天需要在“系统设置 → 隐私与安全性 → 辅助功能”中允许 **VibeKarma**。点击主页「去设置」可直接定位到权限卡片。授权后切回应用会自动检测。
 4. 保持 Codex 聊天窗口可见，并安装、登录外部 Codex CLI。未授权、聊天读取失败或超时时会显示原因，仍可奖惩，日记改用填写原因和近期日记。
 
-已在 Intel Mac 上验证授权前后的界面、返回应用自动刷新和当前聊天读取状态。安装与验证范围见 [Mac 使用说明](docs/MACOS.md) 和 [验证记录](docs/MACOS_VERIFICATION.md)。
+安装、旧版本授权失效的处理方法与实测范围见 [Mac 使用说明](docs/MACOS.md) 和 [验证记录](docs/MACOS_VERIFICATION.md)。
 
 ## 快速开始
 
 ### 1. 准备 Codex
 
-先安装并登录 [Codex CLI](https://developers.openai.com/codex/cli/)，再打开 Codex 桌面客户端，进入一个可见的任务窗口。
+想先试试手感，直接打开 VibeKarma 就可以。没有可见窗口时，在本窗口操作。没有可用的 CLI 或窗口时，反馈会保存在本机。
+
+想让它写日记，安装并登录 [Codex CLI](https://developers.openai.com/codex/cli/)，再打开 Codex 桌面客户端，进入一个可见的任务窗口。
 
 VibeKarma 优先使用外部独立安装的 CLI；没有可用外部 CLI 时，会尝试桌面客户端内置的 CLI 作为备用。也可以在设置中手动选择 CLI 文件。
 
@@ -133,13 +141,15 @@ VibeKarma 优先使用外部独立安装的 CLI；没有可用外部 CLI 时，�
 
 ### 3. 等它把这页日记写完
 
-反馈会触发一个独立的 Codex CLI 日记进程。写好后，点击 **反省日记**，看看它这次怎么解释。
+在「设置 → 日记」选择「让 Codex 写日记」。窗口和 CLI 就绪后，每次反馈会启动独立的日记进程。写好后，点击 **反省日记**，看看它这次怎么解释。
 
 ```text
 选一种反馈 → 在 Codex 窗口上互动 → 记录一次反馈 → CLI 写日记 → 翻开日记本
 ```
 
-日记会参考当前可见窗口的近期内容与最近三篇日记；不填原因也可以使用。Mac 需要辅助功能授权才能读取聊天文本；未授权或读取失败时会提示，并改用反馈原因和近期日记。
+选择「仅在本机记录」会暂停聊天读取，奖惩和你写的原因作为本机条目保存。
+
+让 Codex 写日记时，会参考当前窗口的文字和最近三篇由 Codex 写的日记。有相关线索时，它还可能想起一篇更早的旧事。仅在本机记录的内容会跳过。Mac 需要辅助功能授权才能读取聊天文本；未授权或读取失败时会提示，并改用反馈原因和近期日记。
 
 <img src="docs/media/divider.svg" alt="" width="100%" />
 
@@ -174,8 +184,6 @@ VibeKarma 优先使用外部独立安装的 CLI；没有可用外部 CLI 时，�
 
 更新失败后，弹窗会提供修复文字和 **复制解决提示** 按钮，可以直接发给 Codex。修复后重新检测，再点击 **重试日记**，无需重新奖惩。
 
-待重试任务只保留在本次应用运行期间，关闭应用后不会保留。
-
 </details>
 
 <details>
@@ -196,9 +204,11 @@ CLI 更新代码适配了 Homebrew、npm 和官方独立安装方式；内置 CL
 
 日记进程沿用本机 Codex CLI 的登录、Provider 和环境配置。正常使用已登录的 CLI 时，无需在 VibeKarma 中额外填写密钥。
 
-反馈日志、设置和日记保存在本地。有 D 盘时默认使用 `D:\VibeKarmaData`，否则使用系统应用数据目录；可通过 `VIBEKARMA_DATA_DIR` 更改。
+反馈日志、设置和日记默认保存在系统应用数据目录。Windows 会从旧目录 `D:\VibeKarmaData` 导入日记、日志和记录模式，保留原文件。曾手动指定 CLI 的用户请在设置中重新选择。指定 `VIBEKARMA_DATA_DIR` 可使用独立的数据目录。
 
-生成日记时，所需窗口上下文和近期日记会交给你配置的 Codex CLI / Provider 处理。更多说明见 [SECURITY.md](SECURITY.md)。
+日记生成失败或中途退出后，重启应用可点击「重试日记」。同一次运行内重试可沿用原聊天，重启后使用原反馈和日记片段。
+
+生成日记时，所需窗口上下文、反馈和选中的日记片段会交给你配置的 Codex CLI / Provider 处理。更多说明见 [SECURITY.md](SECURITY.md)。
 
 </details>
 

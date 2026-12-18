@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="520" viewBox="0 0 400 520">
+  <title>Codex 的反省日记封底</title>
+  <defs>
+    <linearGradient id="cloth" x2="1" y2="1">
+      <stop stop-color="#365846"/>
+      <stop offset=".46" stop-color="#244638"/>
+      <stop offset="1" stop-color="#122f27"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".47" cy=".4" r=".68">
+      <stop stop-color="#64816a" stop-opacity=".14"/>
+      <stop offset=".74" stop-color="#133127" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#001c16" stop-opacity=".42"/>
+    </radialGradient>
+    <pattern id="threads" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M-1 3l4-4m-4 10 10-10m-4 10 4-4" stroke="#f7e5ab" stroke-opacity=".023"/>
+      <path d="M0 1l5 5m0-6 1 1" stroke="#0c251b" stroke-opacity=".058"/>
+    </pattern>
+    <linearGradient id="spine">
+      <stop stop-color="#152f27"/>
+      <stop offset=".12" stop-color="#365746"/>
+      <stop offset=".45" stop-color="#284939"/>
+      <stop offset=".86" stop-color="#10291f"/>
+      <stop offset="1" stop-color="#3c5945"/>
+    </linearGradient>
+    <linearGradient id="foil" x1="0" y1=".25" x2="1" y2=".72">
+      <stop stop-color="#ac8045"/>
+      <stop offset=".23" stop-color="#f6d899"/>
+      <stop offset=".52" stop-color="#c79d5f"/>
+      <stop offset=".79" stop-color="#ffdfa0"/>
+      <stop offset="1" stop-color="#cca365"/>
+    </linearGradient>
+    <linearGradient id="gilt" x2=".25" y2="1">
+      <stop stop-color="#f8dda1"/>
+      <stop offset=".65" stop-color="#d3a665"/>
+      <stop offset="1" stop-color="#b88a4d"/>
+    </linearGradient>
+    <path id="star" d="M0-10C1-2 2-1 7 0 2 1 1 2 0 10-1 2-2 1-7 0-2-1-1-2 0-10Z"/>
+    <g id="band">
+      <path d="M2 0Q14-3 29 0v8Q14 5 2 8Z" fill="#112e24" opacity=".65"/>
+      <path d="M2 0Q14-3 29 0M2 5Q14 2 29 5" stroke="url(#foil)" stroke-opacity=".62" fill="none"/>
+    </g>
+    <g id="corner" fill="url(#gilt)">
+      <path d="M0 46V27A27 27 0 0 0 27 0H46" fill="none" stroke="#dab471" stroke-width="1.35"/>
+      <path d="M1 1Q16 2 13 13 2 16 1 1ZM5 19Q13 15 17 18 10 24 5 19ZM19 5Q15 13 18 17 24 10 19 5Z"/>
+      <path d="M9 33A34 34 0 0 0 33 9" stroke="#e4c083" stroke-opacity=".77" fill="none"/>
+      <circle cy="46" r="1.6"/><circle cx="46" r="1.6"/>
+    </g>
+    <g id="edge-mark" fill="#dcba79">
+      <path d="M0-26 1.2-8 0-4-1.2-8ZM0 26 1.2 8 0 4-1.2 8Z"/>
+      <path d="m0-5 3 5-3 5-3-5Z"/>
+    </g>
+    <g id="crest" fill="#eaca8d">
+      <path d="M-47 0h28m38 0h28" stroke="#ddb174" stroke-opacity=".76"/>
+      <path d="M-10 1Q-18 2-22-6q9 1 12 7M10 1Q18 2 22-6q-9 1-12 7M-8 3Q-11 9-18 6q4-5 10-3M8 3Q11 9 18 6q-4-5-10-3" fill="url(#foil)"/>
+      <use href="#star" transform="scale(.94 1.2)"/>
+      <circle cx="-51" r="1.5"/><circle cx="51" r="1.5"/>
+    </g>
+    <g id="binding">
+      <path d="M5 0h27v520H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5Z" fill="url(#spine)"/>
+      <path d="M32.5 2v516" stroke="#bbaa72" stroke-opacity=".36"/>
+      <path d="M35 1v518" stroke="#0a211a" stroke-opacity=".6" stroke-width="2"/>
+      <use href="#band" y="49"/><use href="#band" y="66"/>
+      <use href="#band" y="449"/><use href="#band" y="466"/>
+      <rect x="1" y="1" width="398" height="518" rx="4" fill="none" stroke="#c8aa75" stroke-opacity=".29"/>
+      <g fill="none" stroke="url(#foil)">
+        <rect x="50" y="25" width="324" height="470" rx="4" stroke-width="1.4" stroke-opacity=".85"/>
+        <path d="M84 32H340M367 59V461M340 488H84M57 461V59" stroke-opacity=".55"/>
+      </g>
+      <use href="#corner" x="57" y="32"/>
+      <use href="#corner" transform="translate(367 32) scale(-1 1)"/>
+      <use href="#corner" transform="translate(57 488) scale(1 -1)"/>
+      <use href="#corner" transform="translate(367 488) scale(-1 -1)"/>
+      <use href="#edge-mark" x="63" y="260"/>
+      <use href="#edge-mark" x="361" y="260"/>
+    </g>
+    <g id="imprint">
+      <text x="2" y="0" text-anchor="middle" fill="#e2c28a" font-family="Helvetica Neue, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="3.8">VIBEKARMA</text>
+      <path d="M-91-4h23m136 0h23" stroke="#d9b372" opacity=".68"/>
+      <path d="m-60-7 3 3-3 3-3-3Zm120 0 3 3-3 3-3-3Z" fill="#d5ab71"/>
+    </g>
+  </defs>
+  <rect width="400" height="520" rx="5" fill="url(#cloth)"/>
+  <rect width="400" height="520" rx="5" fill="url(#light)"/>
+  <rect width="400" height="520" rx="5" fill="url(#threads)"/>
+  <use href="#binding" transform="translate(400 0) scale(-1 1)"/>
+  <use href="#crest" x="188" y="66"/>
+  <g transform="translate(188 224)">
+    <!-- Night sky and the last page, inside the same gilt binding. -->
+    <circle r="93" fill="#142f25" fill-opacity=".42" stroke="url(#foil)" stroke-width="1.3"/>
+    <circle r="87" fill="none" stroke="#c59f66" stroke-opacity=".5"/>
+    <g fill="#e7c282">
+      <use href="#star" transform="translate(0 -94) scale(1.2 1.5)"/>
+      <use href="#star" transform="translate(-93 0) scale(1.3 1.2)"/>
+      <use href="#star" transform="translate(93 0) scale(1.3 1.2)"/>
+      <use href="#star" x="-49" y="-29"/>
+      <use href="#star" transform="translate(53 -14) scale(.7)"/>
+      <use href="#star" transform="translate(-64 9) scale(.55)"/>
+      <use href="#star" transform="translate(23 -57) scale(.55)"/>
+      <circle cx="-29" cy="-51" r="1.4"/><circle cx="45" cy="-40" r="1.7"/>
+      <circle cx="-46" cy="-4" r="1.4"/><circle cx="64" cy="5" r="1.4"/>
+      <path d="M6-73A16 16 0 1 0 15-49A15 15 0 0 1 6-73Z" fill="url(#gilt)"/>
+    </g>
+    <defs>
+      <g id="bough" fill="url(#gilt)">
+        <path d="M-9 71Q-61 64-70 12" fill="none" stroke="#d7b16c" stroke-width="1.3"/>
+        <path d="M-68 22Q-78 15-71 0Q-63 9-68 22ZM-62 36Q-75 31-76 20Q-64 24-62 36ZM-62 36Q-64 22-55 16Q-51 28-62 36ZM-52 50Q-67 49-69 37Q-58 38-52 50ZM-50 51Q-56 38-47 31Q-43 43-50 51ZM-37 62Q-50 65-58 54Q-46 51-37 62ZM-34 62Q-46 53-41 45Q-32 46-34 62ZM-17 70Q-32 77-42 67Q-31 63-17 70Z"/>
+      </g>
+    </defs>
+    <g opacity=".84">
+      <use href="#bough"/><use href="#bough" transform="scale(-1 1)"/>
+      <use href="#star" fill="#edce90" transform="translate(0 72) scale(.62)"/>
+    </g>
+    <g stroke="url(#foil)" stroke-linejoin="round">
+      <path d="M-27-29H29Q34-29 34-24V45H-26Q-36 45-36 35V-19Q-36-29-27-29Z" fill="#294837" stroke-width="2.1"/>
+      <path d="M-36 35Q-36 25-26 25H34V45H-26Q-36 45-36 35Z" fill="#152f26" stroke-width="1.7"/>
+      <path d="M-25-28V25M-20-23H28V19H-20ZM-27 31H33M-27 36H33M-27 41H33" fill="none" stroke-width="1.25"/>
+      <path d="M7 31H19V57L13 51 7 57Z" fill="url(#gilt)"/>
+    </g>
+    <use href="#star" transform="translate(4 -2) scale(1.25 1.35)" fill="#edce90"/>
+    <path d="M-9-2H17M4-14V10" stroke="#f9dda4" stroke-width="1.2"/>
+  </g>
+  <text x="190" y="372" text-anchor="middle" fill="#f1dbac" font-family="Songti SC, STSong, PingFang SC, serif" font-size="26" font-weight="700" letter-spacing="4">反省日记</text>
+  <path d="M128 398H175M201 398H248" fill="none" stroke="#e3bb80" stroke-opacity=".64"/>
+  <use href="#star" transform="translate(188 398) scale(.65)" fill="#dfbe82"/>
+  <use href="#imprint" x="188" y="454"/>
+</svg>

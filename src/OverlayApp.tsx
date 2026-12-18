@@ -36,14 +36,21 @@ interface PencilScratchTone {
   stopped: boolean;
 }
 
-export function OverlayApp() {
-  const [kind, setKind] = useState<FeedbackKind | null>(null);
+interface OverlayProps {
+  initialKind?: FeedbackKind;
+  onFinish?: (action: OverlayAction | null) => void;
+}
+
+export function OverlayApp({ initialKind, onFinish }: OverlayProps) {
+  const [kind, setKind] = useState<FeedbackKind | null>(initialKind ?? null);
+  const finishInline = useRef(onFinish);
+  finishInline.current = onFinish;
   const [impact, setImpact] = useState<Impact | null>(null);
   const [pointer, setPointer] = useState({ x: 0, y: 0 });
   const [drawing, setDrawing] = useState(false);
   const [rewardPath, setRewardPath] = useState<Point[]>([]);
   const [rewardReveal, setRewardReveal] = useState<RewardReveal | null>(null);
-  const [drawHint, setDrawHint] = useState("按住拖动，画一个饼");
+  const [drawHint, setDrawHint] = useState("按住左键画圈，松手完成");
   const [correctionPhase, setCorrectionPhase] = useState<WhipPhase>("active");
   const [whipTarget, setWhipTarget] = useState(() => ({
     x: window.innerWidth * 0.58,
@@ -66,7 +73,7 @@ export function OverlayApp() {
     setDrawing(false);
     setRewardPath([]);
     setRewardReveal(null);
-    setDrawHint("按住拖动，画一个饼");
+    setDrawHint("按住左键画圈，松手完成");
   }, []);
 
   const changeCorrectionPhase = useCallback((phase: WhipPhase) => {
@@ -92,13 +99,14 @@ export function OverlayApp() {
     setImpact(null);
     resetReward();
     resetCorrection();
+    if (finishInline.current) return finishInline.current(null);
     void emit("overlay-cancel", null).finally(() => invoke("hide_codex_overlay"));
   }, [resetCorrection, resetReward]);
 
   useEffect(() => {
     let alive = true;
     let stopListening: () => void = () => undefined;
-    void listen<FeedbackKind>("overlay-arm", (event) => {
+    if (!initialKind) void listen<FeedbackKind>("overlay-arm", (event) => {
       if (!alive) return;
       finishing.current = false;
       setImpact(null);
@@ -114,7 +122,8 @@ export function OverlayApp() {
       }
       setKind(event.payload);
     }).then((unlisten) => {
-      stopListening = unlisten;
+      if (alive) stopListening = unlisten;
+      else unlisten();
     });
 
     const cancel = (event: KeyboardEvent) => {
@@ -127,9 +136,10 @@ export function OverlayApp() {
       alive = false;
       if (finishTimer.current !== null) window.clearTimeout(finishTimer.current);
       stopListening();
+      stopPencilScratchTone(pencilScratch.current);
       window.removeEventListener("keydown", cancel);
     };
-  }, [cancelOverlay, resetCorrection, resetReward]);
+  }, [cancelOverlay, initialKind, resetCorrection, resetReward]);
 
   const finishAction = (action: OverlayAction, delay: number, showImpact = true) => {
     finishing.current = true;
@@ -138,6 +148,7 @@ export function OverlayApp() {
     finishTimer.current = window.setTimeout(() => {
       finishTimer.current = null;
       if (version !== actionVersion.current) return;
+      if (finishInline.current) return finishInline.current(action);
       void emit("overlay-action", action).finally(async () => {
         setKind(null);
         setImpact(null);
@@ -256,7 +267,7 @@ export function OverlayApp() {
 
   const correctionHint = correctionPhase === "dropping"
     ? "已放手…"
-    : "高速甩动鼠标以此惩罚你那愚蠢的codex！左键放手结束，右键撤回惩罚";
+    : "挥动鼠标，点左键完成 · Esc 取消";
   const showToolCursor = Boolean(kind === "reward" && !impact);
 
   return (
@@ -265,14 +276,14 @@ export function OverlayApp() {
       onPointerMove={handlePointerMove}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerCancel={resetReward}
       onContextMenu={handleContextMenu}
       role="application"
       aria-label={kind === "correction" ? "鞭打 Codex" : "在 Codex 上画一个大饼"}
     >
       {kind && !impact && (
         <div className={`overlay-exit-hint overlay-exit-hint--${kind}`}>
-          {kind === "reward" ? `${drawHint} · 右键退出` : correctionHint}
+          {kind === "reward" ? `${drawHint} · Esc 取消` : correctionHint}
         </div>
       )}
 

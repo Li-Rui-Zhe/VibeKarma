@@ -1,8 +1,54 @@
-use std::{collections::HashMap, ffi::OsString, path::PathBuf};
+use std::{
+    collections::HashMap, ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf, process::Stdio,
+    time::Duration,
+};
+
+use tokio::{process::Command, sync::OnceCell, time::timeout};
 
 use super::resolver::candidates_on_path;
 
 const DESKTOP_BUNDLE_NAMES: [&str; 2] = ["Codex.app", "ChatGPT.app"];
+static SHELL_PATH: OnceCell<Option<OsString>> = OnceCell::const_new();
+
+pub(super) async fn load_shell_path() {
+    SHELL_PATH.get_or_init(read_shell_path).await;
+}
+
+pub(super) fn shell_path() -> Option<OsString> {
+    SHELL_PATH.get().cloned().flatten()
+}
+
+// Finder launches lack the login shell's PATH. Limit the probe to CLI discovery
+// so a slow shell profile cannot block creation of the main window.
+async fn read_shell_path() -> Option<OsString> {
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+    let child = Command::new(shell)
+        .args(["-ilc", "exec /usr/bin/printenv PATH"])
+        .current_dir(std::env::var_os("HOME")?)
+        .env("DISABLE_AUTO_UPDATE", "true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let group = child.id()? as libc::pid_t;
+    let output = match timeout(Duration::from_secs(2), child.wait_with_output()).await {
+        Ok(result) => result.ok()?,
+        Err(_) => {
+            // SAFETY: process_group(0) isolated this probe and its child processes.
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+            return None;
+        }
+    };
+    if !output.status.success() {
+        return None;
+    }
+    let path = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let last_line = path.rsplit(|byte| *byte == b'\n').next()?;
+    (!last_line.is_empty()).then(|| OsString::from_vec(last_line.to_vec()))
+}
 
 pub(super) fn external_candidates() -> Vec<PathBuf> {
     let environment = std::env::vars_os().collect::<HashMap<_, _>>();
@@ -82,29 +128,29 @@ mod tests {
     fn common_macos_install_directories_are_discovered() {
         let environment = HashMap::from([
             (OsString::from("PATH"), OsString::new()),
-            (OsString::from("HOME"), OsString::from("/Users/rick")),
+            (OsString::from("HOME"), OsString::from("/Users/demo")),
             (
                 OsString::from("NPM_CONFIG_PREFIX"),
-                OsString::from("/Users/rick/.npm-global"),
+                OsString::from("/Users/demo/.npm-global"),
             ),
         ]);
         let candidates = external_candidates_from(&environment);
         assert!(candidates.contains(&PathBuf::from("/opt/homebrew/bin/codex")));
-        assert!(candidates.contains(&PathBuf::from("/Users/rick/Library/pnpm/codex")));
-        assert!(candidates.contains(&PathBuf::from("/Users/rick/.bun/bin/codex")));
-        assert!(candidates.contains(&PathBuf::from("/Users/rick/.npm-global/bin/codex")));
+        assert!(candidates.contains(&PathBuf::from("/Users/demo/Library/pnpm/codex")));
+        assert!(candidates.contains(&PathBuf::from("/Users/demo/.bun/bin/codex")));
+        assert!(candidates.contains(&PathBuf::from("/Users/demo/.npm-global/bin/codex")));
     }
 
     #[test]
     fn desktop_bundle_is_only_a_fallback_candidate() {
-        let environment = HashMap::from([(OsString::from("HOME"), OsString::from("/Users/rick"))]);
+        let environment = HashMap::from([(OsString::from("HOME"), OsString::from("/Users/demo"))]);
         let candidates = desktop_candidates_from(&environment);
         assert_eq!(
             candidates[0],
             PathBuf::from("/Applications/Codex.app/Contents/Resources/codex")
         );
         assert!(candidates.contains(&PathBuf::from(
-            "/Users/rick/Applications/ChatGPT.app/Contents/Resources/codex"
+            "/Users/demo/Applications/ChatGPT.app/Contents/Resources/codex"
         )));
     }
 }

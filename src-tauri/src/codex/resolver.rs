@@ -156,6 +156,9 @@ fn format_install_help(summary: &str, platform: &str, install_instruction: &str)
 }
 
 pub(super) async fn resolve(settings: &AppSettings) -> Result<ResolvedCodex, String> {
+    #[cfg(target_os = "macos")]
+    platform::load_shell_path().await;
+
     let configured = settings
         .codex_path
         .as_deref()
@@ -227,7 +230,7 @@ fn configured_candidates(value: &str) -> Vec<PathBuf> {
     let names = configured_command_names(value, configured.extension().is_none());
 
     let mut candidates = vec![configured];
-    if let Some(path) = std::env::var_os("PATH") {
+    if let Some(path) = cli_search_path() {
         candidates.extend(
             std::env::split_paths(&path)
                 .flat_map(|directory| names.iter().map(move |name| directory.join(name))),
@@ -446,8 +449,16 @@ fn desktop_candidates() -> Vec<PathBuf> {
     }
 }
 
-pub(super) fn candidates_on_path(names: &[&str]) -> Vec<PathBuf> {
+fn cli_search_path() -> Option<OsString> {
+    #[cfg(target_os = "macos")]
+    if let Some(path) = platform::shell_path() {
+        return Some(path);
+    }
     std::env::var_os("PATH")
+}
+
+pub(super) fn candidates_on_path(names: &[&str]) -> Vec<PathBuf> {
+    cli_search_path()
         .into_iter()
         .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
         .flat_map(|directory| names.iter().map(move |name| directory.join(name)))
@@ -462,7 +473,7 @@ fn prepend_executable_dir_to_path(command: &mut Command, executable: &Path) {
         return;
     };
     let mut paths = vec![parent.to_path_buf()];
-    if let Some(current) = std::env::var_os("PATH") {
+    if let Some(current) = cli_search_path() {
         paths.extend(std::env::split_paths(&current));
     }
     if let Ok(path) = std::env::join_paths(paths) {

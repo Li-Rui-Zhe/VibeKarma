@@ -1,12 +1,10 @@
 mod codex;
 mod codex_window;
+mod diary;
 mod models;
 mod storage;
 
-use std::{
-    path::PathBuf,
-    sync::{Arc, OnceLock},
-};
+use std::sync::{Arc, OnceLock};
 
 use codex::CodexManager;
 use codex_window::CodexWindowInfo;
@@ -32,13 +30,37 @@ impl CodexState {
 }
 
 #[tauri::command]
-async fn inspect_codex_window() -> Result<CodexWindowInfo, String> {
-    codex_window::inspect().await
+async fn inspect_codex_window(state: State<'_, CodexState>) -> Result<CodexWindowInfo, String> {
+    codex_window::inspect(!state.get()?.local_only(), None).await
 }
 
 #[tauri::command]
 async fn open_codex_context_permissions() -> Result<(), String> {
     codex_window::open_context_permissions().await
+}
+
+#[tauri::command]
+async fn reveal_current_app() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let bundle = executable
+            .ancestors()
+            .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+            .ok_or("当前运行的是开发程序，请在系统设置中允许系统提示的启动程序。")?;
+        let status = tokio::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(bundle)
+            .status()
+            .await
+            .map_err(|error| format!("无法打开访达：{error}"))?;
+        if !status.success() {
+            return Err(format!("请在访达中找到 {}", bundle.display()));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err("仅 macOS 支持在访达中显示应用。".into())
 }
 
 #[tauri::command]
@@ -54,12 +76,27 @@ async fn arm_codex_overlay(
 async fn record_desktop_feedback(
     state: State<'_, CodexState>,
     feedback: FeedbackRequest,
+    target: Option<CodexWindowInfo>,
 ) -> Result<FeedbackReceipt, String> {
     let manager = state.get()?;
-    let before = codex_window::inspect().await?;
-    codex_window::ensure_visible_window(&before)?;
+    let save_local = || -> Result<FeedbackReceipt, String> {
+        Ok(FeedbackReceipt {
+            delivery: "local".into(),
+            thread_id: manager.record_local(&feedback)?,
+            turn_id: None,
+            diary_queued: false,
+            context_warning: None,
+        })
+    };
+    if feedback.local_only || manager.local_only() {
+        return save_local();
+    }
+    let before = match codex_window::inspect(true, target.as_ref()).await {
+        Ok(info) if info.ok && info.found => info,
+        _ => return save_local(),
+    };
     let delivery = "silent";
-    manager.queue_desktop_reflection(&feedback, delivery, before.context.clone())?;
+    manager.queue_desktop_reflection(&feedback, delivery, before.context)?;
     Ok(FeedbackReceipt {
         delivery: delivery.to_owned(),
         thread_id: format!("desktop-window-{}", before.process_id),
@@ -87,7 +124,7 @@ fn hide_codex_overlay(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn get_app_snapshot(state: State<'_, CodexState>) -> Result<AppSnapshot, String> {
     let manager = state.get()?;
-    Ok(manager.app_snapshot().await)
+    manager.app_snapshot().await
 }
 
 #[tauri::command]
@@ -112,7 +149,7 @@ fn list_diaries(state: State<'_, CodexState>) -> Result<Vec<DiaryEntry>, String>
 
 #[tauri::command]
 async fn retry_failed_diaries(state: State<'_, CodexState>) -> Result<usize, String> {
-    Ok(state.get()?.retry_failed_reflections())
+    state.get()?.retry_failed_reflections()
 }
 
 #[tauri::command]
@@ -132,31 +169,58 @@ async fn update_codex_cli(
     state.get()?.update_cli(&path, &version).await
 }
 
+#[cfg(target_os = "macos")]
+fn setup_macos_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{MenuItem, MenuItemKind, PredefinedMenuItem};
+    use tauri::Emitter;
+
+    if let Some(menu) = app.menu() {
+        if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
+            let settings = MenuItem::with_id(app, "settings", "设置…", true, Some("Cmd+,"))?;
+            app_menu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+        }
+    }
+    app.on_menu_event(|app, event| {
+        if event.id() == "settings" {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.unminimize();
+                let _ = main.set_focus();
+                let _ = main.emit("open-settings", ());
+            }
+        }
+    });
+    Ok(())
+}
+
 pub fn run() {
+    let context = tauri::generate_context!();
     #[cfg(target_os = "macos")]
-    let _ = fix_path_env::fix();
+    let context = {
+        let mut context = context;
+        let main = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|window| window.label == "main")
+            .expect("缺少主窗口配置");
+        main.decorations = true;
+        main.title_bar_style = tauri::TitleBarStyle::Overlay;
+        main.hidden_title = true;
+        main.background_color = Some(tauri::utils::config::Color(23, 61, 51, 255));
+        main.height = 360.0;
+        context
+    };
 
     tauri::Builder::default()
         .manage(CodexState::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let fallback_root = app.path().app_data_dir()?;
-            let data_root = std::env::var_os("VIBEKARMA_DATA_DIR")
-                .map(PathBuf::from)
-                .or({
-                    #[cfg(target_os = "windows")]
-                    {
-                        PathBuf::from(r"D:\")
-                            .exists()
-                            .then(|| PathBuf::from(r"D:\VibeKarmaData"))
-                    }
-                    #[cfg(not(target_os = "windows"))]
-                    {
-                        None
-                    }
-                })
-                .unwrap_or(fallback_root);
-            let storage = Arc::new(Storage::new(data_root).map_err(std::io::Error::other)?);
+            #[cfg(target_os = "macos")]
+            setup_macos_menu(app)?;
+            let storage = Arc::new(
+                Storage::for_app(app.path().app_data_dir()?).map_err(std::io::Error::other)?,
+            );
             let manager = Arc::new(CodexManager::new(app.handle().clone(), storage));
             app.state::<CodexState>()
                 .manager
@@ -164,10 +228,19 @@ pub fn run() {
                 .map_err(|_| std::io::Error::other("CodexManager 已经初始化"))?;
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // The hidden overlay would otherwise keep the app alive after closing the main window.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(overlay) = window.get_webview_window("overlay") {
+                    let _ = overlay.destroy();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_app_snapshot,
             inspect_codex_window,
             open_codex_context_permissions,
+            reveal_current_app,
             arm_codex_overlay,
             record_desktop_feedback,
             set_main_window_mode,
@@ -179,6 +252,6 @@ pub fn run() {
             check_codex_cli_update,
             update_codex_cli
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running VibeKarma");
 }

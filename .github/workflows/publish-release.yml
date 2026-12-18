@@ -11,7 +11,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: publish-verified-release
+  group: vibekarma-release
   cancel-in-progress: false
 
 jobs:
@@ -20,15 +20,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node scripts/check-release.mjs
+      - name: Read the requested build ID
+        id: build
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { buildRunId, version } = require('./.github/release-publish.json');
+            if (version !== require('./package.json').version || !Number.isSafeInteger(buildRunId) || buildRunId <= 0) {
+              throw new Error('Specify the application version and a valid release build run ID.');
+            }
+            core.setOutput('id', String(buildRunId));
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.build.outputs.id }}
+          pattern: installers-*
+          merge-multiple: true
+          path: installers
       - name: Verify existing draft and publish
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('node:fs');
@@ -56,13 +73,11 @@ jobs:
             const release = releases.find(item => item.id === request.releaseId && (item.tag_name === tag || (item.draft && item.tag_name.startsWith('untagged-') && item.name === `VibeKarma ${tag}`)));
             if (!release) throw new Error(`Existing draft was not found; no release or assets were changed. Visible release metadata: ${JSON.stringify(releases.map(item => ({ id: item.id, tag: item.tag_name, name: item.name, draft: item.draft })))}`);
             const assets = await github.paginate(github.rest.repos.listReleaseAssets, { owner, repo, release_id: release.id, per_page: 100 });
-            const expected = [
-              `VibeKarma_${version}_x64-setup.exe`,
-              `VibeKarma_${version}_x64_en-US.msi`,
-              `VibeKarma_${version}_aarch64.dmg`,
-              `VibeKarma_${version}_x64.dmg`,
-            ];
-            if (assets.length !== expected.length || expected.some(name => assets.filter(asset => asset.name === name && asset.state === 'uploaded' && asset.size > 0).length !== 1)) throw new Error('All four verified installer assets must be present and fully uploaded.');
+            const { testedInstallers } = require('./scripts/installers.cjs');
+            const files = testedInstallers();
+            if (assets.length !== files.length || files.some(file => !assets.some(asset =>
+              asset.name === file.name && asset.state === 'uploaded' && asset.digest === file.digest && asset.size === file.data.length
+            ))) throw new Error('Release assets differ from the tested installers.');
             const body = fs.readFileSync(`docs/releases/${tag}.md`, 'utf8');
             if (!body.trim() || body.includes('此 Release 保留为草稿')) throw new Error('Final release notes are missing or still describe a draft.');
             if (!release.draft) {

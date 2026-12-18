@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import installers from "./installers.cjs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -18,7 +19,16 @@ for (const [file, value] of Object.entries(versions)) {
   assert.equal(value, version, `${file} must match package.json`);
 }
 const tag = `v${version}`;
-assert(existsSync(path.join(root, "docs", "releases", `${tag}.md`)), `Release notes are missing for ${tag}`);
+const notes = read(`docs/releases/${tag}.md`);
+assert(notes.includes(`VibeKarma ${tag}`), `Release notes must identify ${tag}`);
+for (const name of Object.values(installers.names)) {
+  assert(notes.includes(name), `Release notes must list ${name}`);
+}
+for (const [, file] of read("README.md").matchAll(/src="(docs\/media\/[^"]+)"/g)) {
+  const media = readFileSync(path.join(root, file));
+  assert(media.length, `Missing README asset: ${file}`);
+  if (file.endsWith(".gif")) assert.match(media.toString("ascii", 0, 6), /^GIF8[79]a$/, file);
+}
 if (process.env.GITHUB_REF_TYPE === "tag") {
   assert.equal(process.env.GITHUB_REF_NAME, tag, "The Git tag must match the application version");
 }

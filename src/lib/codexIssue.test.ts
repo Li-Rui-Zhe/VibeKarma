@@ -13,6 +13,15 @@ describe("parseCodexIssue", () => {
     expect(issue.kind).toBe("setup");
   });
 
+  it("hides home directories and credentials in copied diary diagnostics", () => {
+    const issue = parseCodexIssue(
+      `路径：/Users/demo/.local/bin/codex\n\n${CODEX_SUPPORT_PROMPT_MARKER}\nC:\\Users\\Demo User\\bin\\codex.exe\nERROR: {"access_token":"example-value"}`,
+    );
+    expect(issue.summary).toContain("~/.local/bin/codex");
+    expect(issue.prompt).toContain("%USERPROFILE%\\bin\\codex.exe");
+    expect(issue.prompt).not.toContain("example-value");
+  });
+
   it("uses an ordinary error as both summary and copy text", () => {
     expect(parseCodexIssue("  普通错误  ")).toEqual({
       summary: "普通错误",

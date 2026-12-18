@@ -1,4 +1,4 @@
-# Dependencies and package-manager caches (kept on D: for local development)
+# Dependencies and package-manager caches
 node_modules/
 .pnpm-store/
 .cache/
@@ -15,12 +15,14 @@ coverage/
 target/
 .cargo-home/
 .rustup-home/
+/src-tauri/gen/schemas/
 
 # Packaged desktop installers and application bundles
 *.exe
 *.msi
 *.msix
 *.dmg
+*.pkg
 *.AppImage
 *.deb
 *.rpm
@@ -36,14 +38,28 @@ target/
 *.key
 *.p12
 *.pfx
+*.p8
+*.mobileprovision
+*.provisionprofile
+.codex/
+auth.json
 id_rsa*
 id_ed25519*
 
 # Local application data and databases
 .vibekarma-data/
 VibeKarmaData/
+diaries/
+settings.json
+cli-update-cache/
+.imported-windows-data
+.????????-????-????-????-????????????.lock
+*.jsonl
 *.sqlite
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 *.db
 *.sqlite-shm
 *.sqlite-wal
@@ -55,6 +71,8 @@ VibeKarmaData/
 # Logs, reports, and temporary files
 /output/
 /tmp/
+playwright-report/
+test-results/
 *.log
 *.log.*
 *.pid

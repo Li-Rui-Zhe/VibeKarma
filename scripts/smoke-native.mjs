@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -12,6 +13,13 @@ const macBundle = path.join(target, "release", "bundle", "macos", `${config.prod
 let executable;
 if (process.argv[2]) {
   executable = path.resolve(process.argv[2]);
+  // Test the executable shipped inside the installer, including Rust panic locations.
+  const binary = readFileSync(executable);
+  const home = homedir() + path.sep;
+  for (const prefix of new Set([home, home.replaceAll("\\", "/")])) {
+    assert(!binary.includes(prefix) && !binary.includes(prefix, 0, "utf16le"),
+      "Release executable contains the build user's home directory");
+  }
 } else if (process.platform === "darwin") {
   const plist = path.join(macBundle, "Contents", "Info.plist");
   const result = spawnSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleExecutable", plist], { encoding: "utf8" });
@@ -29,6 +37,8 @@ assert(existsSync(executable), `Native executable is missing: ${executable}`);
 const output = path.join(root, ".cache", "native-smoke");
 mkdirSync(output, { recursive: true });
 const data = mkdtempSync(path.join(output, "data-"));
+// On a developer machine, a previously authorized app could read an open chat at startup.
+writeFileSync(path.join(data, "settings.json"), JSON.stringify({ localOnly: true }));
 const report = { platform: process.platform, arch: process.arch, version: config.version, passed: false };
 let child;
 let exited = false;
@@ -56,7 +66,7 @@ try {
   console.log(`Native startup passed (${report.platform}/${report.arch}): process survived 12 seconds and SQLite initialized.`);
   console.log("This check does not verify interactive permissions or real Codex chat reading.");
 } catch (error) {
-  report.error = String(error);
+  report.error = error.name;
   throw error;
 } finally {
   writeFileSync(path.join(output, "report.json"), JSON.stringify(report, null, 2));

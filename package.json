@@ -1,7 +1,7 @@
 {
   "name": "vibekarma",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": "LiRuiZhe",
   "license": "Apache-2.0",
   "type": "module",
@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
+    "bundle": "node scripts/build-installers.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

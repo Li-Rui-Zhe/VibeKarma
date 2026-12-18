@@ -137,35 +137,35 @@ mod tests {
             (OsString::from("PATH"), OsString::new()),
             (
                 OsString::from("APPDATA"),
-                OsString::from(r"C:\Users\Rick\AppData\Roaming"),
+                OsString::from(r"C:\Users\demo\AppData\Roaming"),
             ),
             (
                 OsString::from("LOCALAPPDATA"),
-                OsString::from(r"C:\Users\Rick\AppData\Local"),
+                OsString::from(r"C:\Users\demo\AppData\Local"),
             ),
             (
                 OsString::from("USERPROFILE"),
-                OsString::from(r"C:\Users\Rick"),
+                OsString::from(r"C:\Users\demo"),
             ),
         ]);
         let candidates = external_candidates_from(&environment);
         assert!(candidates.contains(&PathBuf::from(
-            r"C:\Users\Rick\AppData\Roaming\npm\codex.cmd"
+            r"C:\Users\demo\AppData\Roaming\npm\codex.cmd"
         )));
         assert!(candidates.contains(&PathBuf::from(
-            r"C:\Users\Rick\AppData\Local\pnpm\codex.cmd"
+            r"C:\Users\demo\AppData\Local\pnpm\codex.cmd"
         )));
-        assert!(candidates.contains(&PathBuf::from(r"C:\Users\Rick\.bun\bin\codex.exe")));
+        assert!(candidates.contains(&PathBuf::from(r"C:\Users\demo\.bun\bin\codex.exe")));
     }
 
     #[test]
     fn batch_command_quotes_paths_and_disables_percent_expansion() {
         let command = batch_command_line(
-            &PathBuf::from(r"C:\Users\Rick Name\npm\codex.cmd"),
+            &PathBuf::from(r"C:\Users\demo Name\npm\codex.cmd"),
             &[OsString::from("-C"), OsString::from(r"D:\100% work")],
         )
         .expect("batch command should be safe");
-        assert!(command.contains(r#""C:\Users\Rick Name\npm\codex.cmd""#));
+        assert!(command.contains(r#""C:\Users\demo Name\npm\codex.cmd""#));
         assert!(command.contains(r#""D:\100^% work""#));
     }
 
