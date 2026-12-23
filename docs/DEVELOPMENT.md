@@ -86,6 +86,7 @@ src-tauri/src/
   codex/diagnostics.rs           分类错误与可复制的处理说明
   codex/{windows,macos}.rs       各平台 CLI 发现
   codex_window/{macos,windows}.rs  原生窗口定位与文字读取
+  codex_window/session.rs        两端共用的本地会话核对、读取和回退
   codex_window/context_reader.rs  两端共用的有界文本遍历
   storage/{memory,queue,migration}.rs  日记检索、持久化任务与旧目录导入
   storage.rs                    设置、事件与 SQLite 日记存储
@@ -93,6 +94,17 @@ docs/media/                     GitHub 首页的展示图片和 GIF
 ```
 
 反馈只静默记录一次，再由独立的 CLI 进程写日记；它不会注入或改写当前 Codex 对话。
+
+## 验证聊天读取
+
+在 Mac 和 Windows 上分别打开两条内容不同的测试会话。使用合成消息，避免把真实聊天写入测试报告。
+
+1. 关闭「优先读取本地会话」，确认只读取窗口文字。开启后展开侧栏，确认标题唯一时能看到「已匹配」。
+2. 提交前切换会话，检查本次反馈跳过聊天。将两个会话改为同名，确认不会根据更新时间猜测会话。
+3. 用超过五轮的会话检查读取上限。对话解析保留最近五轮、最多 12,000 个字符，跳过工具输出和过程消息。
+4. 在「仅在本机记录」模式下，确认不读取聊天、不调用日记模型。
+
+自动化测试使用临时 SQLite 和合成 JSONL，覆盖重名、错误元数据、会话变化与窗口回退。CI 的启动检查验证应用和数据库初始化，实际的侧栏匹配仍需在 Codex 桌面端验证。
 
 ## CLI 发现与更新
 
@@ -116,7 +128,7 @@ Windows 商店版客户端位于系统管理的 `WindowsApps` 目录，内部 CL
 默认使用系统应用数据目录。Windows 首次检测到旧目录 `D:\VibeKarmaData` 时，按 ID 合并旧日记，原日志归入 `events/legacy`。缺少当前设置时仅导入记录模式，CLI 路径、配置目录和环境变量需重新指定。导入失败会写入 `legacy_import_failed` 事件，下次启动重试。显式指定 `VIBEKARMA_DATA_DIR` 时跳过导入。
 
 ```text
-settings.json                  日记模式、CLI 路径、Codex 配置目录及额外环境变量
+settings.json                  日记模式、称呼、本地会话开关、CLI 路径、Codex 配置目录及额外环境变量
 events/YYYY-MM-DD.jsonl         反馈与本地事件
 vibekarma.sqlite3               日记数据库
 cli-update-cache/              更新缓存与临时下载
