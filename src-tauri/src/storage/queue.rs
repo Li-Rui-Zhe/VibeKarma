@@ -29,15 +29,20 @@ impl Storage {
         }
     }
 
-    pub fn enqueue(&self, job: ReflectionJob) -> Result<ClaimedDiary, String> {
+    pub fn enqueue(&self, mut job: ReflectionJob) -> Result<ClaimedDiary, String> {
         let lock = self.claim_lock(&job.id)?.ok_or("此日记正在生成")?;
+        let mut db = self.open_database()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        super::memory::remember(&tx, &mut job).map_err(|e| format!("无法记录反馈经历：{e}"))?;
         let payload = serde_json::to_string(&job).map_err(|e| e.to_string())?;
-        self.open_database()?
-            .execute(
-                "INSERT INTO pending_diaries VALUES (?1, ?2)",
-                (&job.id, payload),
-            )
-            .map_err(|e| format!("无法保存日记任务：{e}"))?;
+        tx.execute(
+            "INSERT INTO pending_diaries VALUES (?1, ?2)",
+            (&job.id, payload),
+        )
+        .map_err(|e| format!("无法保存日记任务：{e}"))?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(ClaimedDiary { job, _lock: lock })
     }
 
@@ -45,7 +50,7 @@ impl Storage {
     // Only the file locks remain held while Codex is working.
     fn visit_pending(
         &self,
-        mut visit: impl FnMut(&str, &str, File) -> Result<(), String>,
+        mut visit: impl FnMut(&rusqlite::Connection, &str, &str, File) -> Result<(), String>,
     ) -> Result<(), String> {
         let mut db = self.open_database()?;
         let tx = db
@@ -63,15 +68,17 @@ impl Storage {
                     .map_err(|e| e.to_string())?
                     .as_str()
                     .map_err(|e| e.to_string())?;
-                visit(&id, payload, lock)?;
+                visit(&tx, &id, payload, lock)?;
             }
         }
-        Ok(())
+        drop(rows);
+        drop(query);
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn pending_count(&self) -> Result<usize, String> {
         let mut count = 0;
-        self.visit_pending(|_, _, _| {
+        self.visit_pending(|_, _, _, _| {
             count += 1;
             Ok(())
         })?;
@@ -80,12 +87,13 @@ impl Storage {
 
     pub fn claim_pending(&self) -> Result<Vec<ClaimedDiary>, String> {
         let mut claims = Vec::new();
-        self.visit_pending(|id, payload, lock| {
-            let job: ReflectionJob =
+        self.visit_pending(|db, id, payload, lock| {
+            let mut job: ReflectionJob =
                 serde_json::from_str(payload).map_err(|e| format!("无法恢复日记任务：{e}"))?;
             if job.id != id {
                 return Err("日记任务编号不匹配".into());
             }
+            super::memory::retry(db, &mut job).map_err(|e| e.to_string())?;
             claims.push(ClaimedDiary { job, _lock: lock });
             Ok(())
         })?;
@@ -96,11 +104,20 @@ impl Storage {
         &self,
         claimed: &ClaimedDiary,
         draft: DiaryDraft,
+        cited: bool,
     ) -> Result<DiaryEntry, String> {
-        let entry = self.entry(claimed.job.id.clone(), draft);
+        let mut entry = self.entry(claimed.job.id.clone(), draft);
         let mut db = self.open_database()?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
         insert_diary(&tx, &entry, false)?;
+        entry.memory_id = tx
+            .query_row(
+                "UPDATE diary_events SET cited=CASE WHEN ?1 AND active=1 THEN reserved END,
+             reserved=NULL WHERE id=?2 RETURNING cited",
+                (cited, &entry.id),
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
         let removed = tx
             .execute("DELETE FROM pending_diaries WHERE id = ?1", [&entry.id])
             .map_err(|e| e.to_string())?;
@@ -152,14 +169,14 @@ mod tests {
         };
         let db = reopened.open_database().unwrap();
         db.execute_batch("CREATE TRIGGER fail BEFORE DELETE ON pending_diaries BEGIN SELECT RAISE(ABORT, 'fail'); END;").unwrap();
-        assert!(reopened.finish_diary(&retry, draft.clone()).is_err());
+        assert!(reopened.finish_diary(&retry, draft.clone(), false).is_err());
         assert!(reopened.list_diaries().is_empty());
         db.execute_batch("DROP TRIGGER fail").unwrap();
         drop(db);
         drop(retry);
         assert_eq!(other.pending_count().unwrap(), 1);
         let retry = other.claim_pending().unwrap().pop().unwrap();
-        reopened.finish_diary(&retry, draft).unwrap();
+        reopened.finish_diary(&retry, draft, false).unwrap();
         drop(retry);
         assert_eq!(other.pending_count().unwrap(), 0);
         assert_eq!(other.list_diaries().len(), 1);

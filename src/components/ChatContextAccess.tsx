@@ -27,6 +27,9 @@ function describeAccess(info: CodexWindowInfo | null, phase: Phase, appName: str
     if (info.contextWarning) {
       return { label: "暂未读到", tone: "warning", icon: CircleAlert, message: permission + info.contextWarning };
     }
+    if (info.sessionToken) {
+      return { label: "已匹配", tone: "success", icon: CircleCheck, message: "已匹配本地会话。提交反馈时会再次核对，切换会话后会跳过本次聊天。" };
+    }
     return { label: "读取正常", tone: "success", icon: CircleCheck, message: permission + "已读取窗口文字，生成日记时可以参考当前聊天。" };
   }
   if (phase === "opening") {

@@ -122,6 +122,10 @@ impl CodexManager {
         self.storage.list_diaries()
     }
 
+    pub fn chat_settings(&self) -> AppSettings {
+        self.storage.load_settings()
+    }
+
     pub fn local_only(&self) -> bool {
         self.storage.load_settings().local_only
     }
@@ -138,8 +142,7 @@ impl CodexManager {
         delivery: &str,
         context: String,
     ) -> Result<(), String> {
-        let mut job = ReflectionJob::new(feedback, now_rfc3339(), context);
-        self.storage.recall(&mut job)?;
+        let job = ReflectionJob::new(feedback, now_rfc3339(), context);
         let claimed = self.storage.enqueue(job)?;
         if let Err(error) = self.storage.append_event(&json!({
             "at": claimed.job.created_at,
@@ -153,6 +156,10 @@ impl CodexManager {
         }
         self.spawn_reflection(claimed);
         Ok(())
+    }
+
+    pub fn forget_diary_memory(&self) -> Result<(), String> {
+        self.storage.forget_memory()
     }
 
     pub fn retry_failed_reflections(self: &Arc<Self>) -> Result<usize, String> {
@@ -205,6 +212,7 @@ impl CodexManager {
             claimed.job.id.clone(),
             std::mem::take(&mut claimed.job.context),
         );
+        let _ = self.storage.release_memory(&claimed.job.id);
         drop(claimed);
         let pending_count = self.storage.pending_count().unwrap_or(contexts.len());
         let _ = self.app.emit(
@@ -219,19 +227,20 @@ impl CodexManager {
     async fn generate_desktop_reflection(
         &self,
         job: &ReflectionJob,
-    ) -> Result<(String, String), String> {
-        let raw = self.run_codex_diary_prompt(diary_prompt(job)).await?;
-        let (title, body) = parse_diary_response(job, &raw)
+    ) -> Result<(String, String, bool), String> {
+        let raw = self.run_codex_diary_prompt(job).await?;
+        let (title, body, cited) = parse_diary_response(job, &raw)
             .ok_or_else(|| "Codex 返回的日记格式无法解析".to_owned())?;
-        Ok((fit_diary_title(job, &title), body))
+        Ok((fit_diary_title(job, &title), body, cited))
     }
 
-    async fn run_codex_diary_prompt(&self, prompt: String) -> Result<String, String> {
+    async fn run_codex_diary_prompt(&self, job: &ReflectionJob) -> Result<String, String> {
         let _access = self.cli_access.read().await;
         let settings = self.storage.load_settings();
         if settings.local_only {
             return Err("已切换到仅在本机记录，日记已暂停。恢复 Codex 写作后可重试。".into());
         }
+        let prompt = diary_prompt(job, &settings.diary_name);
         let (mut command, resolved) =
             resolver::build_exec_command(&settings, self.storage.root()).await?;
         command
@@ -292,10 +301,10 @@ impl CodexManager {
     fn finish_desktop_reflection(
         &self,
         claimed: &ClaimedDiary,
-        diary: (String, String),
+        diary: (String, String, bool),
     ) -> Result<(), String> {
         let job = &claimed.job;
-        let (title, body) = diary;
+        let (title, body, cited) = diary;
         let draft = DiaryDraft {
             created_at: job.created_at.clone(),
             kind: job.kind.clone(),
@@ -308,7 +317,7 @@ impl CodexManager {
         };
         let entry = self
             .storage
-            .finish_diary(claimed, draft)
+            .finish_diary(claimed, draft, cited)
             .map_err(|e| format!("保存 Codex 日记失败：{e}"))?;
         let _ = self.app.emit("diary-created", entry);
         Ok(())
@@ -349,6 +358,11 @@ fn local_diary(feedback: &FeedbackRequest) -> DiaryDraft {
 }
 
 fn validate_settings(settings: &AppSettings) -> Result<(), String> {
+    if settings.diary_name.encode_utf16().count() > 20
+        || settings.diary_name.chars().any(char::is_control)
+    {
+        return Err("称呼请使用 20 个字符以内的单行文字".into());
+    }
     for key in settings.extra_env.keys() {
         if key.trim().is_empty()
             || key.contains('=')

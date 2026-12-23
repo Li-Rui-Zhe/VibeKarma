@@ -1,11 +1,14 @@
 export interface AppSettings {
   localOnly: boolean;
+  diaryName: string;
+  localSession: boolean;
   codexPath: string | null;
   codexHome: string | null;
   extraEnv: Record<string, string>;
 }
 
 export interface DiaryEntry {
+  memoryId?: string | null;
   id: string;
   createdAt: string;
   kind: string;
@@ -78,6 +81,7 @@ export interface CodexWindowInfo {
   editorFound: boolean;
   editorHasDraft: boolean;
   accessibilityGranted?: boolean;
+  sessionToken?: string;
   contextWarning?: string | null;
   error: string | null;
 }

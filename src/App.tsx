@@ -372,14 +372,33 @@ function App() {
     }
   };
 
-  const changeDiaryMode = async (localOnly: boolean) => {
+  const forgetMemory = async () => {
+    if (settingsSaving) return;
+    setSettingsSaving(true);
+    try {
+      await backend.forgetDiaryMemory();
+      setSettingsSection(null);
+      showToast(setToast, "以后从头记，原来的日记还在");
+    } catch (error) {
+      showToast(setToast, String(error));
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const saveDiarySettings = async (patch: { localOnly: boolean } | { diaryName: string } | { localSession: boolean }) => {
     if (!snapshot || settingsSaving) return;
     setSettingsSaving(true);
     try {
-      const settings = await backend.saveSettings({ ...snapshot.settings, localOnly });
+      const settings = await backend.saveSettings({ ...snapshot.settings, ...patch });
       setSnapshot(current => current && { ...current, settings });
-      await windowCheckInFlightRef.current;
-      await refreshWindow();
+      if ("diaryName" in patch) {
+        setSettingsSection(null);
+        showToast(setToast, settings.diaryName ? "称呼已保存" : "已恢复默认称呼「你」");
+      } else {
+        await windowCheckInFlightRef.current;
+        await refreshWindow();
+      }
     } catch (error) {
       showToast(setToast, String(error));
     } finally {
@@ -594,7 +613,12 @@ function App() {
           section={settingsSection}
           onSection={setSettingsSection}
           localOnly={localOnly}
-          onModeChange={changeDiaryMode}
+          onModeChange={localOnly => void saveDiarySettings({ localOnly })}
+          localSession={snapshot.settings.localSession}
+          onSessionChange={localSession => void saveDiarySettings({ localSession })}
+          diaryName={snapshot.settings.diaryName}
+          onForget={() => void forgetMemory()}
+          onSaveName={diaryName => void saveDiarySettings({ diaryName })}
           generating={reflectionCount > 0 || busy !== null || retryingDiaries}
           path={settingsPath}
           pathEdited={pathEdited}
@@ -694,6 +718,11 @@ interface CodexSettingsDialogProps {
   onSection: (section: SettingsSection) => void;
   localOnly: boolean;
   onModeChange: (localOnly: boolean) => void;
+  diaryName: string;
+  onForget: () => void;
+  localSession: boolean;
+  onSessionChange: (enabled: boolean) => void;
+  onSaveName: (name: string) => void;
   generating: boolean;
   path: string;
   pathEdited: boolean;
@@ -718,6 +747,11 @@ function CodexSettingsDialog({
   onSection,
   localOnly,
   onModeChange,
+  diaryName,
+  onSaveName,
+  localSession,
+  onSessionChange,
+  onForget,
   generating,
   path,
   pathEdited,
@@ -736,6 +770,10 @@ function CodexSettingsDialog({
   onRecheck,
   onClose,
 }: CodexSettingsDialogProps) {
+  const [name, setName] = useState(diaryName);
+  const [confirmForget, setConfirmForget] = useState(false);
+  useEffect(() => setConfirmForget(false), [section]);
+  const nameEdited = name.trim() !== diaryName;
   const chatUnavailable = section === "chatContext" && !localOnly &&
     (!windowInfo?.found || windowInfo.accessibilityGranted === false || Boolean(windowInfo.contextWarning));
   const sections = [
@@ -777,7 +815,7 @@ function CodexSettingsDialog({
               <legend>反馈完成后</legend>
               <label>
                 <input type="radio" name="mode" checked={!localOnly} onChange={() => onModeChange(false)} />
-                <span><strong>让 Codex 写日记</strong>由本机 CLI 配置的服务参考反馈、可读取的聊天、最近三篇和至多一篇相关旧日记。窗口或 CLI 不可用时仅在本机记录。</span>
+                <span><strong>让 Codex 写日记</strong>由本机 CLI 配置的服务参考反馈、可读取的聊天、最近三篇日记和至多一条相关旧反馈。还会提供过去 24 小时内最近三次奖惩的时间、类型和已填原因。窗口或 CLI 不可用时仅在本机记录。</span>
               </label>
               <label>
                 <input type="radio" name="mode" checked={localOnly} onChange={() => onModeChange(true)} />
@@ -786,10 +824,48 @@ function CodexSettingsDialog({
               {generating && <small>本次操作完成后即可切换记录方式。</small>}
             </fieldset>
           )}
+          {section === "diary" && !localOnly && (
+            <label className="diary-name">
+              日记里怎么称呼你？
+              <input
+                type="text"
+                value={name}
+                maxLength={20}
+                placeholder="例如小瑞、老板，留空用「你」"
+                disabled={saving}
+                onChange={event => setName(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing && nameEdited) onSaveName(name.trim());
+                }}
+              />
+            </label>
+          )}
+          {section === "diary" && (
+            <div className="diary-forget">
+              <span>{confirmForget ? "确认重新开始？此操作无法撤销，原来的日记仍可翻阅。" : "忘掉过往反馈和旧事，保留日记。"}</span>
+              {confirmForget && (
+                <button type="button" disabled={saving} onClick={() => setConfirmForget(false)}>取消</button>
+              )}
+              <button type="button" disabled={saving || generating || nameEdited}
+                title={nameEdited ? "请先保存称呼" : undefined}
+                onClick={() => confirmForget ? onForget() : setConfirmForget(true)}>
+                {confirmForget ? "确认忘掉" : "忘掉以前的事"}
+              </button>
+            </div>
+          )}
           {section === "chatContext" && (localOnly ? (
             <p className="settings-dialog__recommendation">本机记录模式已暂停聊天读取。要让日记参考聊天，请在「日记」中选择「让 Codex 写日记」。</p>
           ) : (
-            <ChatContextAccess info={windowInfo} onCheck={onCheckPermissions} macOS={IS_MACOS} />
+            <>
+              <ChatContextAccess info={windowInfo} onCheck={onCheckPermissions} macOS={IS_MACOS} />
+              <label className="session-option">
+                <input type="checkbox" checked={localSession} disabled={saving || generating}
+                  onChange={event => onSessionChange(event.target.checked)} />
+                <span><strong>优先读取本地会话</strong>
+                  写日记时，最多将最近 5 轮对话交给 CLI 配置的服务，可能包含屏幕外的消息。无法匹配时只读窗口。
+                </span>
+              </label>
+            </>
           ))}
           {section === "cli" && (
             <>
@@ -839,7 +915,11 @@ function CodexSettingsDialog({
         </div>
 
         <footer className="dialog-actions">
-          {section !== "cli" ? (
+          {section === "diary" && !localOnly && nameEdited ? (
+            <button className="dialog-button dialog-button--primary" type="button" disabled={saving} onClick={() => onSaveName(name.trim())}>
+              {saving ? "保存中…" : "保存称呼"}
+            </button>
+          ) : section !== "cli" ? (
             <button
               className={chatUnavailable ? "dialog-button dialog-button--quiet" : "dialog-button dialog-button--primary"}
               type="button"
@@ -1147,7 +1227,7 @@ function appStatus(
     tone: "update", title: "Codex CLI 有新版本",
     detail: `${updateInfo.currentVersion} → ${updateInfo.latestVersion} · 可继续使用当前版本`, action: "update",
   };
-  return { tone: "ready", title: "Codex 已连接", detail: "已读取窗口文字，日记可以参考当前聊天" };
+  return { tone: "ready", title: "Codex 已连接", detail: info.sessionToken ? "已匹配本地会话，写日记时将核对并读取最近对话" : "已读取窗口文字，日记可以参考当前聊天" };
 }
 
 function emptyWindow(error: string): CodexWindowInfo {

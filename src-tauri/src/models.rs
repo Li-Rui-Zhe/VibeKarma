@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 pub struct AppSettings {
     #[serde(default)]
     pub local_only: bool,
+    #[serde(default)]
+    pub diary_name: String,
+    #[serde(default)]
+    pub local_session: bool,
     pub codex_path: Option<String>,
     pub codex_home: Option<String>,
     #[serde(default)]
@@ -97,6 +101,8 @@ pub struct FeedbackReceipt {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiaryEntry {
+    #[serde(default)]
+    pub memory_id: Option<String>,
     pub id: String,
     pub created_at: String,
     pub kind: String,

@@ -86,7 +86,7 @@ impl ReadBudget {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub fn can_wait(&self, delay: Duration) -> bool {
         Instant::now() + delay < self.deadline
     }

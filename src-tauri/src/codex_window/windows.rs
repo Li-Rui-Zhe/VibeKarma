@@ -27,7 +27,8 @@ use ::windows::{
 
 use super::{
     context_reader::{self, ContextTree, NodeData, NodeKind, ReadBudget},
-    WindowBounds, WindowTarget,
+    session::{self, Session},
+    SessionRequest, WindowBounds, WindowTarget,
 };
 
 fn is_codex_path(path: &str) -> bool {
@@ -246,10 +247,85 @@ impl ContextTree for Reader {
     }
 }
 
+// Use only UIA metadata outside the conversation. A title appearing in chat
+// text or in an editor must never select a local session.
+fn matched_session(
+    reader: &Reader,
+    root: &IUIAutomationElement,
+    budget: &ReadBudget,
+) -> Option<Session> {
+    use std::time::Duration;
+    // The root survives both checks, so fetch its live name on every pass.
+    unsafe {
+        let title = root.CurrentName().ok()?.to_string();
+        if title.trim().is_empty() || title.len() > 1024 {
+            return None;
+        }
+        let mut stack = vec![(root.clone(), 0, false)];
+        let mut remaining = budget.remaining_nodes();
+        let (mut pages, mut rows) = (0, 0);
+        while let Some((node, depth, in_sidebar)) = stack.pop() {
+            if depth > 48 || !budget.can_wait(Duration::from_millis(650)) {
+                return None;
+            }
+            remaining = remaining.checked_sub(1)?;
+            let control = node.CachedControlType().ok()?;
+            let role = node.CachedAriaRole().ok()?.to_string();
+            if node.CachedIsPassword().ok()?.as_bool()
+                || [
+                    UIA_EditControlTypeId,
+                    UIA_ComboBoxControlTypeId,
+                    UIA_TextControlTypeId,
+                    UIA_MenuControlTypeId,
+                    UIA_ToolBarControlTypeId,
+                ]
+                .contains(&control)
+                || matches!(role.as_str(), "main" | "textbox" | "searchbox" | "combobox")
+            {
+                continue;
+            }
+            if control == UIA_DocumentControlTypeId {
+                if node.CachedName().ok()? != title {
+                    return None;
+                }
+                pages += 1;
+            }
+            if control == UIA_ButtonControlTypeId {
+                if !node.CachedIsOffscreen().ok()?.as_bool() && node.CachedName().ok()? == title {
+                    let classes = node.CachedClassName().ok()?.to_string();
+                    if in_sidebar
+                        || (classes.split_whitespace().any(|c| c == "sidebar-item")
+                            && classes.contains("sidebar-thread-selected"))
+                    {
+                        rows += 1;
+                    }
+                }
+                continue;
+            }
+            let sidebar = in_sidebar || role == "navigation";
+            let children = node
+                .FindAllBuildCache(TreeScope_Children, &reader.condition, &reader.cache)
+                .ok()?;
+            let count = children.Length().ok()?;
+            if count as usize > remaining.saturating_sub(stack.len()) {
+                return None;
+            }
+            for index in 0..count {
+                stack.push((children.GetElement(index).ok()?, depth + 1, sidebar));
+            }
+        }
+        if pages != 1 || rows != 1 || root.CurrentName().ok()? != title {
+            return None;
+        }
+        Session::find(&title)
+    }
+}
+
 pub(super) fn read_context(
     target: WindowTarget,
     _permission: Option<bool>,
-) -> Result<(String, bool), String> {
+    request: SessionRequest,
+) -> Result<(String, bool, Option<String>), String> {
     let budget = ReadBudget::new();
     let hwnd = HWND(target.handle as *mut _);
     if visible_pid(hwnd) != Some(target.process_id) {
@@ -276,6 +352,11 @@ pub(super) fn read_context(
         ] {
             cache.AddProperty(property).map_err(ui_error)?;
         }
+        if !matches!(request, SessionRequest::WindowOnly) {
+            cache
+                .AddProperty(UIA_ClassNamePropertyId)
+                .map_err(ui_error)?;
+        }
         let root = automation
             .ElementFromHandleBuildCache(hwnd, &cache)
             .map_err(ui_error)?;
@@ -284,8 +365,13 @@ pub(super) fn read_context(
             condition: automation.CreateTrueCondition().map_err(ui_error)?,
             working: Cell::new(false),
         };
-        let text = context_reader::read_context(&reader, root, budget)?;
-        Ok((text, reader.working.get()))
+        let (text, token) = session::resolve(
+            &request,
+            || matched_session(&reader, &root, &budget),
+            || context_reader::read_context(&reader, root.clone(), budget.clone()),
+        )?;
+        budget.check()?;
+        Ok((text, reader.working.get(), token))
     }
 }
 

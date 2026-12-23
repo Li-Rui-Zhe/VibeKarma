@@ -3,6 +3,7 @@ import type { DiaryEntry } from "../types";
 import {
   buildBookSheets,
   getBookProgress,
+  getDiarySpread,
   getFirstContentSpreadPage,
   getLastContentSpreadPage,
   paginateDiaryBody,
@@ -24,6 +25,14 @@ function diary(id: string, body = "今天只记这一小段。"): DiaryEntry {
 }
 
 describe("diary book pagination", () => {
+  it("finds a memory's first spread across blank leaves and continuations", () => {
+    const layout = buildBookSheets([diary("a"), diary("b"), diary("c")],
+      item => item.id === "a" ? ["first", "second", "third"] : ["one"]);
+    expect(getDiarySpread(layout, "a")).toBe(1);
+    expect(getDiarySpread(layout, "b")).toBe(5);
+    expect(getDiarySpread(layout, "missing")).toBeNull();
+  });
+
   it("keeps every visible character when a long diary continues onto more pages", () => {
     const body = [
       "第一段。".repeat(90),

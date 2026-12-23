@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { PointerEvent } from "react";
 import {
@@ -125,8 +125,23 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
   const progress = bookLayout && getBookProgress(bookLayout, currentPage);
   const firstContentPage = bookLayout ? getFirstContentSpreadPage(bookLayout) : null;
   const lastContentPage = bookLayout ? getLastContentSpreadPage(bookLayout) : null;
-  const startPage = bookLayout?.latestPage ?? 1;
-  const initialLeftPage = bookLayout?.openSpreadLeftPage ?? 1;
+  const [destination, setDestination] = useState<{ id: string; visit: number }>();
+  const targetPage = destination && filter === "all" && bookLayout
+    ? getDiarySpread(bookLayout, destination.id) : null;
+  const startPage = targetPage ?? bookLayout?.latestPage ?? 1;
+  const initialLeftPage = targetPage ?? bookLayout?.openSpreadLeftPage ?? 1;
+  const byId = useMemo(() => new Map(diaries.map(entry => [entry.id, entry])), [diaries]);
+  const visitMemory = useCallback((id: string) => {
+    setDestination(prev => ({ id, visit: (prev?.visit ?? 0) + 1 }));
+    setFilter("all");
+  }, []);
+  const focusMemory = useCallback(() => {
+    if (!destination) return;
+    const entries = document.querySelectorAll<HTMLElement>(".book-column article, .flip-book article");
+    const entry = Array.from(entries).find(el => el.dataset.diaryId === destination.id);
+    entry?.focus({ preventScroll: true });
+    if (entry?.closest(".book-column")) entry.scrollIntoView({ block: "start" });
+  }, [destination]);
   const position = currentPage === 0 ? "front"
     : bookLayout && currentPage === bookLayout.physicalPageCount - 1 ? "back" : "spread";
   const singleColumn = preferSingle ?? narrow;
@@ -148,6 +163,8 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
       sheet.type === "blank" ? <DiaryPage variant="blank" key={sheet.id} /> : (
         <DiaryPage
           diary={sheet.diary}
+          memory={sheet.diary.memoryId ? byId.get(sheet.diary.memoryId) : undefined}
+          visitMemory={visitMemory}
           body={sheet.body}
           number={sheet.pageNumber}
           partIndex={sheet.partIndex}
@@ -167,7 +184,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
     <DiaryPage variant="back" key="back-cover">
       <DiaryCover side="back" />
     </DiaryPage>,
-  ], [bookLayout, filter]);
+  ], [bookLayout, filter, byId, visitMemory]);
 
   useLayoutEffect(() => {
     setBookLayout(buildBookSheets(filtered, paginateDiaryForRenderedPage));
@@ -176,7 +193,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
   useLayoutEffect(() => {
     setCurrentPage(initialLeftPage);
     setFlipState("read");
-  }, [filter, initialLeftPage, bookLayout?.key]);
+  }, [filter, initialLeftPage, bookLayout?.key, destination]);
 
   useEffect(() => {
     const resize = () => setNarrow(narrowQuery.matches);
@@ -360,6 +377,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
                 aria-selected={filter === value}
                 tabIndex={filter === value ? 0 : -1}
                 onClick={() => {
+                  setDestination(undefined);
                   setFilter(value);
                 }}
                 key={value}
@@ -405,7 +423,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
                 {pages[initialLeftPage + 1]}
               </div>
               <HTMLFlipBook
-                key={`diary-book-${filter}-${bookLayout.key}`}
+                key={`diary-book-${filter}-${bookLayout.key}-${destination?.visit ?? 0}`}
                 ref={bookRef}
                 className="flip-book"
                 style={{}}
@@ -430,6 +448,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
                 swipeDistance={28}
                 showPageCorners={false}
                 disableFlipByClick={false}
+                onInit={focusMemory}
                 onFlip={(event) => setCurrentPage(Number(event.data))}
                 onChangeState={({ data, object }) => {
                   if (data !== "read") {
@@ -547,6 +566,8 @@ function DiaryCover({ side }: { side: "front" | "back" }) {
 interface DiaryPageProps {
   children?: React.ReactNode;
   diary?: DiaryEntry;
+  memory?: DiaryEntry;
+  visitMemory?: (id: string) => void;
   body?: string;
   number?: React.ReactNode;
   partIndex?: number;
@@ -555,7 +576,7 @@ interface DiaryPageProps {
 }
 
 const DiaryPage = forwardRef<HTMLDivElement, DiaryPageProps>(function DiaryPage(
-  { children, diary, body, number, partIndex = 0, hasNextPart = false, variant },
+  { children, diary, memory, visitMemory, body, number, partIndex = 0, hasNextPart = false, variant },
   ref,
 ) {
   if (!diary) {
@@ -588,7 +609,7 @@ const DiaryPage = forwardRef<HTMLDivElement, DiaryPageProps>(function DiaryPage(
 
   const pageBody = body ?? diary.body;
   return (
-    <article className={`diary-page diary-page--${variant} diary-page--standard`} ref={ref} data-diary-id={diary.id}>
+    <article className={`diary-page diary-page--${variant} diary-page--standard`} ref={ref} data-diary-id={diary.id} tabIndex={-1}>
       <div className="diary-page__print">
         <div className="paper-lines" aria-hidden="true" />
         <header className="diary-page__header">
@@ -609,13 +630,23 @@ const DiaryPage = forwardRef<HTMLDivElement, DiaryPageProps>(function DiaryPage(
           ) : null}
         </div>
         <footer>
-          <span>{diary.generatedByCodex ? "Codex 亲笔" : "本地记录"}</span>
+          {memory && visitMemory && !hasNextPart ? (
+            <button className="diary-memory" type="button" title={memory.title}
+              onClick={() => visitMemory(memory.id)}>
+              翻到那天 · {memory.createdAt.slice(0, 10)}
+            </button>
+          ) : <span>{diary.generatedByCodex ? "Codex 亲笔" : "本地记录"}</span>}
           <strong>{number}</strong>
         </footer>
       </div>
     </article>
   );
 });
+
+export function getDiarySpread(layout: BookLayout, id: string): number | null {
+  const index = layout.sheets.findIndex(sheet => sheet.type === "diary" && sheet.diary.id === id);
+  return index < 0 ? null : index - index % 2 + 1;
+}
 
 export function buildBookSheets(
   diaries: DiaryEntry[],

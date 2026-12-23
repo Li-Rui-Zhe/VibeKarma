@@ -11,6 +11,8 @@ use tauri::{PhysicalPosition, PhysicalSize};
 mod context_reader;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod session;
 #[cfg(target_os = "macos")]
 use macos as platform;
 #[cfg(target_os = "windows")]
@@ -46,6 +48,8 @@ pub struct CodexWindowInfo {
     #[serde(default)]
     pub context_warning: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accessibility_granted: Option<bool>,
     pub error: Option<String>,
 }
@@ -67,9 +71,17 @@ struct WindowTarget {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
+enum SessionRequest {
+    WindowOnly,
+    Detect,
+    Verify(String),
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub async fn inspect(
     read_context: bool,
     expected: Option<&CodexWindowInfo>,
+    local_session: bool,
 ) -> Result<CodexWindowInfo, String> {
     let target = tauri::async_runtime::spawn_blocking(platform::find_window)
         .await
@@ -96,8 +108,17 @@ pub async fn inspect(
     if expected.is_some_and(|old| old.handle != info.handle || old.process_id != info.process_id) {
         info.context_warning = Some("互动期间已切换 Codex 窗口，本次日记跳过聊天内容。".into());
     } else if read_context {
-        match read_window(target, info.accessibility_granted).await {
-            Ok((text, working)) => {
+        let request = match (local_session, expected) {
+            (true, None) => SessionRequest::Detect,
+            (true, Some(old)) => old
+                .session_token
+                .clone()
+                .map_or(SessionRequest::WindowOnly, SessionRequest::Verify),
+            _ => SessionRequest::WindowOnly,
+        };
+        match read_window(target, info.accessibility_granted, request).await {
+            Ok((text, working, token)) => {
+                info.session_token = token;
                 info.context = text;
                 info.working = working;
             }
@@ -111,7 +132,8 @@ pub async fn inspect(
 async fn read_window(
     target: WindowTarget,
     permission: Option<bool>,
-) -> Result<(String, bool), String> {
+    session_request: SessionRequest,
+) -> Result<(String, bool, Option<String>), String> {
     // Native accessibility calls can outlive the caller's timeout. Bound the
     // number of outstanding workers even for a non-responding provider.
     static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -120,7 +142,7 @@ async fn read_window(
         .map_err(|_| "正在读取 Codex 窗口，请稍后重新检测。")?;
     let task = tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
-        let result = platform::read_context(target, permission)?;
+        let result = platform::read_context(target, permission, session_request)?;
         if platform::window_bounds(target.handle, target.process_id).is_none() {
             return Err("读取期间 Codex 窗口已变化，请重新检测。".to_owned());
         }
@@ -136,6 +158,7 @@ async fn read_window(
 pub async fn inspect(
     _read_context: bool,
     _expected: Option<&CodexWindowInfo>,
+    _local_session: bool,
 ) -> Result<CodexWindowInfo, String> {
     Ok(CodexWindowInfo {
         error: Some("当前系统暂不支持 Codex 窗口检测".to_owned()),
@@ -350,6 +373,7 @@ mod tests {
             context: String::new(),
             accessibility_granted: None,
             context_warning: None,
+            session_token: None,
             error: None,
         }
     }
@@ -390,7 +414,7 @@ mod tests {
     #[tokio::test]
     async fn stale_overlay_target_never_supplies_another_windows_chat() {
         let stale = CodexWindowInfo::default();
-        let info = super::inspect(true, Some(&stale)).await.unwrap();
+        let info = super::inspect(true, Some(&stale), false).await.unwrap();
         assert!(info.context.is_empty());
         if info.found {
             assert!(info.context_warning.unwrap().contains("切换"));
@@ -399,7 +423,7 @@ mod tests {
 
     #[tokio::test]
     async fn inspect_returns_structured_window_state() {
-        let info = super::inspect(true, None)
+        let info = super::inspect(true, None, false)
             .await
             .expect("平台窗口检测应返回结构化结果");
         assert!(info.ok || info.error.is_some());

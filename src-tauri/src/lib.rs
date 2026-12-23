@@ -31,7 +31,8 @@ impl CodexState {
 
 #[tauri::command]
 async fn inspect_codex_window(state: State<'_, CodexState>) -> Result<CodexWindowInfo, String> {
-    codex_window::inspect(!state.get()?.local_only(), None).await
+    let settings = state.get()?.chat_settings();
+    codex_window::inspect(!settings.local_only, None, settings.local_session).await
 }
 
 #[tauri::command]
@@ -88,10 +89,11 @@ async fn record_desktop_feedback(
             context_warning: None,
         })
     };
-    if feedback.local_only || manager.local_only() {
+    let settings = manager.chat_settings();
+    if feedback.local_only || settings.local_only {
         return save_local();
     }
-    let before = match codex_window::inspect(true, target.as_ref()).await {
+    let before = match codex_window::inspect(true, target.as_ref(), settings.local_session).await {
         Ok(info) if info.ok && info.found => info,
         _ => return save_local(),
     };
@@ -140,6 +142,11 @@ async fn save_settings(
 async fn inspect_codex_cli(state: State<'_, CodexState>) -> Result<CodexCliInfo, String> {
     let manager = state.get()?;
     Ok(manager.codex_cli_info().await)
+}
+
+#[tauri::command]
+fn forget_diary_memory(state: State<'_, CodexState>) -> Result<(), String> {
+    state.get()?.forget_diary_memory()
 }
 
 #[tauri::command]
@@ -248,6 +255,7 @@ pub fn run() {
             save_settings,
             inspect_codex_cli,
             list_diaries,
+            forget_diary_memory,
             retry_failed_diaries,
             check_codex_cli_update,
             update_codex_cli

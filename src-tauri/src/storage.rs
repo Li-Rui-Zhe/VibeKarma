@@ -122,6 +122,7 @@ impl Storage {
 
     fn entry(&self, id: String, draft: DiaryDraft) -> DiaryEntry {
         DiaryEntry {
+            memory_id: None,
             id,
             created_at: draft.created_at,
             kind: draft.kind,
@@ -147,13 +148,15 @@ impl Storage {
     fn read_entries(&self, connection: &Connection) -> Result<Vec<DiaryEntry>, String> {
         let mut statement = connection
             .prepare(
-                "SELECT id, created_at, kind, title, body, reason, thread_id, turn_id, generated_by_codex
+                "SELECT id, created_at, kind, title, body, reason, thread_id, turn_id, generated_by_codex,
+                 (SELECT cited FROM diary_events WHERE id = diaries.id)
                  FROM diaries ORDER BY created_at DESC, rowid DESC",
             )
             .map_err(|error| format!("无法读取日记数据库：{error}"))?;
         let rows = statement
             .query_map([], |row| {
                 Ok(DiaryEntry {
+                    memory_id: row.get(9)?,
                     id: row.get(0)?,
                     created_at: row.get(1)?,
                     kind: row.get(2)?,
@@ -290,6 +293,7 @@ mod tests {
         initialize_database(&connection).expect("应能建表");
         super::memory::initialize(&mut connection).unwrap();
         let diary = DiaryEntry {
+            memory_id: None,
             id: "diary-1".to_owned(),
             created_at: "2026-07-20T15:26:00+08:00".to_owned(),
             kind: "挨打日记".to_owned(),

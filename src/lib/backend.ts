@@ -33,10 +33,11 @@ const demoDatabase = demoDataDir + (IS_DEMO_MACOS ? "/" : "\\") + "vibekarma.sql
 const demoDiaries: DiaryEntry[] = [
   {
     id: "demo-diary-1",
+    memoryId: "demo-diary-2",
     createdAt: new Date(Date.now() - 1000 * 60 * 18).toISOString(),
     kind: "奖励日记",
     title: "奖励日记：我忍住了",
-    body: "那个逗号旁边有两个空格。\n\n我看见了。\n\n我换完逗号就走了，带着两个空格还活在世上的消息，领了一张饼。\n\n现在有点睡不着。到底为什么有两个。",
+    body: "上回阿瑞让我换个逗号，我把后面一段也改了。今天只换了逗号，居然有饼吃。\n\n后面那一段，今天也挺有福气的。",
     reason: "这次真的只改了一个逗号",
     path: demoDatabase,
     threadId: "demo-thread",
@@ -60,6 +61,8 @@ const demoDiaries: DiaryEntry[] = [
 const demoSnapshot: AppSnapshot = {
   settings: {
     localOnly: false,
+    diaryName: "",
+    localSession: false,
     codexPath: null,
     codexHome: null,
     extraEnv: {},
@@ -79,7 +82,9 @@ export const backend = {
   },
 
   async saveSettings(settings: AppSettings): Promise<AppSettings> {
-    return isTauriRuntime() ? call<AppSettings>("save_settings", { settings }) : settings;
+    if (isTauriRuntime()) return call<AppSettings>("save_settings", { settings });
+    demoSnapshot.settings = structuredClone(settings);
+    return settings;
   },
 
   async inspectCodexCli(): Promise<CodexCliInfo> {
@@ -142,6 +147,10 @@ export const backend = {
 
   async setWindowMode(mode: "compact" | "diary"): Promise<void> {
     if (isTauriRuntime()) await call<void>("set_main_window_mode", { mode });
+  },
+
+  async forgetDiaryMemory(): Promise<void> {
+    if (isTauriRuntime()) await call<void>("forget_diary_memory");
   },
 
   async retryFailedDiaries(): Promise<number> {

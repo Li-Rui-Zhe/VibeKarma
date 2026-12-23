@@ -10,6 +10,7 @@ use std::{
 use super::super::context_reader::{
     self, ContextTree, NodeData, NodeKind, ReadBudget, MAX_CONTEXT_CHARS,
 };
+use super::super::{session, SessionRequest};
 use super::{CGPoint, CGSize, WindowBounds, WindowTarget};
 
 type CFRef = *const c_void;
@@ -372,6 +373,8 @@ pub(super) fn accessibility_granted() -> bool {
 pub(super) fn read_window_context(
     target: WindowTarget,
     accessibility_granted: bool,
+    request: &SessionRequest,
+    token: &mut Option<String>,
 ) -> Result<String, String> {
     if !accessibility_granted {
         return Err(PERMISSION_HELP.into());
@@ -386,12 +389,19 @@ pub(super) fn read_window_context(
     // Electron documents this attribute as the way a native accessibility client
     // exposes its web tree. Unsupported native apps can still expose AXStaticText.
     let manual = cf_string("AXManualAccessibility")?;
-    let _ = unsafe { AXUIElementSetAttributeValue(app.0, manual.0, kCFBooleanTrue) };
+    let code = unsafe { AXUIElementSetAttributeValue(app.0, manual.0, kCFBooleanTrue) };
+    if code != AX_SUCCESS {
+        // Some ChatGPT builds reject Electron's toggle and initially expose
+        // only empty groups. Prime the accessibility tree before retrying.
+        // Discard both references without reading the focused element's value.
+        let _ = AxReader.attribute(&app, "AXRole", &budget);
+        let _ = AxReader.attribute(&app, "AXFocusedUIElement", &budget);
+    }
     read_with_retries(
         target,
         budget,
         super::find_window,
-        |bounds, budget| read_matched_window(&app, bounds, budget),
+        |bounds, budget| read_matched_window(&app, bounds, budget, request, token),
         std::thread::sleep,
     )
 }
@@ -437,10 +447,100 @@ fn read_with_retries(
     }
 }
 
+fn sidebar_thread(reader: &AxReader, node: &OwnedCF, budget: &ReadBudget) -> Result<bool, String> {
+    let Some(classes) = reader.attribute(node, "AXDOMClassList", budget)? else {
+        return Ok(false);
+    };
+    let mut item = false;
+    let mut thread = false;
+    unsafe {
+        if CFGetTypeID(classes.0) != CFArrayGetTypeID() {
+            return Ok(false);
+        }
+        for i in 0..CFArrayGetCount(classes.0).min(128) {
+            let value = OwnedCF::new(CFRetain(CFArrayGetValueAtIndex(classes.0, i)))?;
+            if let Some(class) = string_value(&value, 256) {
+                item |= class == "sidebar-item";
+                // This class identifies a thread row, not its selection state.
+                thread |= class.contains("sidebar-thread-selected");
+            }
+        }
+    }
+    Ok(item && thread)
+}
+
+fn title(reader: &AxReader, window: &OwnedCF, budget: &ReadBudget) -> Result<String, String> {
+    reader
+        .text(window, "AXTitle", 1025, budget)?
+        .filter(|t| !t.trim().is_empty() && t.len() <= 1024)
+        .ok_or_else(|| NO_MATCH.to_owned())
+}
+
+fn verify_title(
+    reader: &AxReader,
+    window: &OwnedCF,
+    expected: &str,
+    budget: &ReadBudget,
+) -> Result<bool, String> {
+    let mut stack = vec![(OwnedCF::new(unsafe { CFRetain(window.0) })?, 0)];
+    let mut remaining = 2500usize;
+    let (mut pages, mut rows) = (0, 0);
+    while let Some((node, depth)) = stack.pop() {
+        if depth > 50 || remaining == 0 || !budget.can_wait(Duration::from_millis(650)) {
+            return Ok(false);
+        }
+        remaining -= 1;
+        let role = reader
+            .text(&node, "AXRole", 128, budget)?
+            .unwrap_or_default();
+        if role == "AXWebArea" {
+            pages += 1;
+            if title(reader, &node, budget)? != expected {
+                return Ok(false);
+            }
+        }
+        if role == "AXButton" {
+            if reader.text(&node, "AXTitle", 1025, budget)?.as_deref() == Some(expected)
+                && sidebar_thread(reader, &node, budget)?
+            {
+                rows += 1;
+            }
+            continue;
+        }
+        if matches!(
+            role.as_str(),
+            "AXTextField" | "AXTextArea" | "AXComboBox" | "AXStaticText"
+        ) || reader.text(&node, "AXSubrole", 128, budget)?.as_deref() == Some("AXLandmarkMain")
+        {
+            continue;
+        }
+        let children = reader.children(&node, "AXChildren", remaining, budget)?;
+        stack.extend(children.into_iter().map(|child| (child, depth + 1)));
+        if stack.len() > remaining {
+            return Ok(false);
+        }
+    }
+    Ok(pages == 1 && rows == 1 && title(reader, window, budget)? == expected)
+}
+
+fn matched_session(
+    reader: &AxReader,
+    window: &OwnedCF,
+    budget: &ReadBudget,
+) -> Option<session::Session> {
+    let name = title(reader, window, budget).ok()?;
+    if !verify_title(reader, window, &name, budget).ok()? {
+        return None;
+    }
+    session::Session::find(&name)
+}
+
 fn read_matched_window(
     app: &OwnedCF,
     bounds: WindowBounds,
     budget: ReadBudget,
+    request: &SessionRequest,
+    token: &mut Option<String>,
 ) -> Result<String, String> {
     let reader = AxReader;
     let windows = reader.children(app, "AXWindows", 64, &budget)?;
@@ -463,7 +563,19 @@ fn read_matched_window(
         }
     }
     let window = matched.ok_or_else(|| NO_MATCH.to_owned())?;
-    context_reader::read_context(&reader, window, budget)
+    let (text, matched) = session::resolve(
+        request,
+        || matched_session(&reader, &window, &budget),
+        || {
+            context_reader::read_context(
+                &reader,
+                OwnedCF::new(unsafe { CFRetain(window.0) })?,
+                budget.clone(),
+            )
+        },
+    )?;
+    *token = matched;
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -577,7 +689,7 @@ mod tests {
 
     #[test]
     fn missing_permission_returns_help_without_prompting_or_panicking() {
-        let result = read_window_context(target(), false);
+        let result = read_window_context(target(), false, &SessionRequest::WindowOnly, &mut None);
         assert_eq!(result.unwrap_err(), PERMISSION_HELP);
     }
 }

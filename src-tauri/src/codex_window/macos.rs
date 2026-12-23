@@ -4,6 +4,7 @@ use super::{WindowBounds, WindowTarget};
 
 #[path = "macos/accessibility.rs"]
 mod accessibility;
+
 pub(super) fn request_accessibility() -> Result<(), String> {
     accessibility::request_accessibility()
 }
@@ -115,8 +116,12 @@ pub(super) fn find_window() -> Result<Option<WindowTarget>, String> {
 pub(super) fn read_context(
     target: WindowTarget,
     permission: Option<bool>,
-) -> Result<(String, bool), String> {
-    accessibility::read_window_context(target, permission == Some(true)).map(|text| (text, false))
+    request: super::SessionRequest,
+) -> Result<(String, bool, Option<String>), String> {
+    let mut token = None;
+    let text =
+        accessibility::read_window_context(target, permission == Some(true), &request, &mut token)?;
+    Ok((text, false, token))
 }
 
 pub(super) fn window_bounds(handle: i64, expected_process_id: u32) -> Option<WindowBounds> {

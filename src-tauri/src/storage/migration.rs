@@ -27,6 +27,7 @@ impl Storage {
                     serde_json::from_slice(&bytes).map_err(|e| format!("原设置格式异常：{e}"))?;
                 self.save_settings(&AppSettings {
                     local_only: previous.local_only,
+                    diary_name: previous.diary_name,
                     ..Default::default()
                 })?;
             }
@@ -96,6 +97,8 @@ mod tests {
         legacy
             .save_settings(&AppSettings {
                 local_only: true,
+                diary_name: "小瑞".into(),
+                local_session: false,
                 codex_path: Some(r"D:\untrusted.cmd".into()),
                 codex_home: Some(r"D:\shared".into()),
                 extra_env: [("PATH".into(), "shared".into())].into(),
@@ -105,6 +108,7 @@ mod tests {
         current.import_windows_data(&legacy.root).unwrap();
         let imported = current.load_settings();
         assert!(imported.local_only);
+        assert_eq!(imported.diary_name, "小瑞");
         assert!(imported.codex_path.is_none());
         assert!(imported.codex_home.is_none());
         assert!(imported.extra_env.is_empty());
