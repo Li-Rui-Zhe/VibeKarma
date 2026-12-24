@@ -1,8 +1,8 @@
 {
-  "version": "0.3.1",
-  "commit": "7cdf6d324c1d9f89553a36bf70ff3f34f5fee6c9",
-  "ciRunId": 50329165328,
-  "buildRunId": 50330574087,
-  "releaseId": 488143395,
+  "version": "0.4.0",
+  "commit": "3b4f3a6e30b9a42fe5f896d482365a745bc14a3c",
+  "ciRunId": 51376832707,
+  "buildRunId": 51470895298,
+  "releaseId": 495457581,
   "attempt": 1
 }
