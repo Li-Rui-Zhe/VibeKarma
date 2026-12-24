@@ -18,22 +18,9 @@ use super::macos as platform;
 #[cfg(target_os = "windows")]
 use super::windows as platform;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CodexSource {
-    UserConfigured,
-    ExternalCli,
-    DesktopBundled,
-}
+pub(super) use crate::models::CodexSource;
 
 impl CodexSource {
-    fn value(self) -> &'static str {
-        match self {
-            Self::UserConfigured => "userConfigured",
-            Self::ExternalCli => "externalCli",
-            Self::DesktopBundled => "desktopBundled",
-        }
-    }
-
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::UserConfigured => "手动指定的 Codex CLI",
@@ -62,11 +49,15 @@ const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
 const SUPPORT_PROMPT_MARKER: &str = "[VIBEKARMA_CODEX_SUPPORT_PROMPT]";
 
 pub(super) async fn inspect(settings: &AppSettings) -> CodexCliInfo {
-    match resolve(settings).await {
+    cli_info(resolve(settings).await)
+}
+
+pub(super) fn cli_info(result: Result<ResolvedCodex, String>) -> CodexCliInfo {
+    match result {
         Ok(resolved) => CodexCliInfo {
             update_help: Some(super::diagnostics::update_help(&resolved)),
             available: true,
-            source: Some(resolved.source.value().to_owned()),
+            source: Some(resolved.source),
             path: Some(resolved.path.to_string_lossy().into_owned()),
             version: resolved.version,
             message: format!("正在使用：{}", resolved.source.label()),
@@ -82,11 +73,10 @@ pub(super) async fn inspect(settings: &AppSettings) -> CodexCliInfo {
     }
 }
 
-pub(super) async fn build_exec_command(
-    settings: &AppSettings,
+pub(super) fn build_exec_command(
+    resolved: &ResolvedCodex,
     workspace: &Path,
-) -> Result<(Command, ResolvedCodex), String> {
-    let resolved = resolve(settings).await?;
+) -> Result<Command, String> {
     let args = [
         OsString::from("exec"),
         OsString::from("--ephemeral"),
@@ -101,8 +91,7 @@ pub(super) async fn build_exec_command(
         OsString::from("-"),
     ];
 
-    let command = build_program_command(&resolved.path, &args)?;
-    Ok((command, resolved))
+    build_program_command(&resolved.path, &args)
 }
 
 pub(super) fn build_program_command(path: &Path, args: &[OsString]) -> Result<Command, String> {
@@ -166,8 +155,6 @@ pub(super) async fn resolve(settings: &AppSettings) -> Result<ResolvedCodex, Str
         .filter(|value| !value.is_empty());
     if let Some(configured) = configured {
         validate_configured_text(configured)?;
-    }
-    if let Some(configured) = configured {
         let candidates = configured_candidates(configured);
         let mut failures = Vec::new();
         if let Some(resolved) =
@@ -281,17 +268,7 @@ async fn first_healthy(
 async fn health_check(resolved: &ResolvedCodex) -> Result<Option<String>, String> {
     let args = [OsString::from("--version")];
 
-    #[cfg(target_os = "windows")]
-    let mut command = platform::build_command(resolved, &args)?;
-
-    #[cfg(not(target_os = "windows"))]
-    let mut command = {
-        let mut command = Command::new(&resolved.path);
-        command.args(&args);
-        command
-    };
-
-    prepend_executable_dir_to_path(&mut command, &resolved.path);
+    let mut command = build_program_command(&resolved.path, &args)?;
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -582,7 +559,7 @@ mod tests {
             let info = inspect(&settings).await;
             assert!(info.available, "{}", info.message);
             assert_eq!(info.version.as_deref(), Some(version));
-            assert_eq!(info.source.as_deref(), Some("userConfigured"));
+            assert_eq!(info.source, Some(CodexSource::UserConfigured));
             assert!(info.update_help.unwrap().contains(version));
         }
         let _ = fs::remove_dir_all(root);

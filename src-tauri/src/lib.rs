@@ -1,6 +1,10 @@
+#[cfg(test)]
+mod bindings;
 mod codex;
 mod codex_window;
 mod diary;
+#[cfg(target_os = "macos")]
+mod macos;
 mod models;
 mod storage;
 
@@ -9,11 +13,14 @@ use std::sync::{Arc, OnceLock};
 use codex::CodexManager;
 use codex_window::CodexWindowInfo;
 use models::{
-    AppSettings, AppSnapshot, CodexCliInfo, CodexCliUpdateInfo, CodexCliUpdateResult, DiaryEntry,
-    FeedbackReceipt, FeedbackRequest,
+    AppSettings, AppSnapshot, CodexCliInfo, CodexCliUpdateInfo, CodexCliUpdateResult, DiaryUpdate,
+    FeedbackDelivery, FeedbackReceipt, FeedbackRequest, SavedSettings,
 };
 use storage::Storage;
-use tauri::{Manager, State};
+use tauri::{
+    ipc::{Channel, JavaScriptChannelId},
+    Manager, State, Webview,
+};
 
 #[derive(Default)]
 struct CodexState {
@@ -30,9 +37,15 @@ impl CodexState {
 }
 
 #[tauri::command]
-async fn inspect_codex_window(state: State<'_, CodexState>) -> Result<CodexWindowInfo, String> {
+async fn inspect_codex_window(
+    state: State<'_, CodexState>,
+    check_context: bool,
+) -> Result<CodexWindowInfo, String> {
+    if !check_context {
+        return codex_window::inspect(false, None, false).await;
+    }
     let settings = state.get()?.chat_settings();
-    codex_window::inspect(!settings.local_only, None, settings.local_session).await
+    codex_window::inspect(settings.reads_chat(), None, settings.local_session).await
 }
 
 #[tauri::command]
@@ -41,24 +54,18 @@ async fn open_codex_context_permissions() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn current_app_bundle_name() -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    return macos::current_app_bundle_name();
+    #[cfg(not(target_os = "macos"))]
+    Ok(None)
+}
+
+#[tauri::command]
 async fn reveal_current_app() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-        let bundle = executable
-            .ancestors()
-            .find(|path| path.extension().is_some_and(|ext| ext == "app"))
-            .ok_or("当前运行的是开发程序，请在系统设置中允许系统提示的启动程序。")?;
-        let status = tokio::process::Command::new("/usr/bin/open")
-            .arg("-R")
-            .arg(bundle)
-            .status()
-            .await
-            .map_err(|error| format!("无法打开访达：{error}"))?;
-        if !status.success() {
-            return Err(format!("请在访达中找到 {}", bundle.display()));
-        }
-        Ok(())
+        macos::reveal_current_app().await
     }
     #[cfg(not(target_os = "macos"))]
     Err("仅 macOS 支持在访达中显示应用。".into())
@@ -68,9 +75,13 @@ async fn reveal_current_app() -> Result<(), String> {
 async fn arm_codex_overlay(
     app: tauri::AppHandle,
     kind: String,
+    state: State<'_, CodexState>,
     target: CodexWindowInfo,
+    local_only: bool,
 ) -> Result<CodexWindowInfo, String> {
-    codex_window::arm_overlay(&app, &kind, &target)
+    let settings = state.get()?.chat_settings();
+    let match_session = !local_only && settings.reads_chat() && settings.local_session;
+    codex_window::arm_overlay(&app, &kind, target, match_session).await
 }
 
 #[tauri::command]
@@ -81,9 +92,11 @@ async fn record_desktop_feedback(
 ) -> Result<FeedbackReceipt, String> {
     let manager = state.get()?;
     let save_local = || -> Result<FeedbackReceipt, String> {
+        let diary = manager.record_local(&feedback)?;
         Ok(FeedbackReceipt {
-            delivery: "local".into(),
-            thread_id: manager.record_local(&feedback)?,
+            delivery: FeedbackDelivery::Local,
+            thread_id: diary.id.clone(),
+            diary: Some(diary),
             turn_id: None,
             diary_queued: false,
             context_warning: None,
@@ -93,17 +106,29 @@ async fn record_desktop_feedback(
     if feedback.local_only || settings.local_only {
         return save_local();
     }
-    let before = match codex_window::inspect(true, target.as_ref(), settings.local_session).await {
+    let before = match codex_window::inspect(
+        settings.reads_chat(),
+        target.as_ref(),
+        settings.local_session,
+    )
+    .await
+    {
         Ok(info) if info.ok && info.found => info,
         _ => return save_local(),
     };
-    let delivery = "silent";
-    manager.queue_desktop_reflection(&feedback, delivery, before.context)?;
+    let delivery = FeedbackDelivery::Silent;
+    if !manager
+        .try_queue_desktop_reflection(&feedback, delivery, before.context)
+        .await?
+    {
+        return save_local();
+    }
     Ok(FeedbackReceipt {
-        delivery: delivery.to_owned(),
+        delivery,
         thread_id: format!("desktop-window-{}", before.process_id),
         turn_id: None,
         diary_queued: true,
+        diary: None,
         context_warning: before.context_warning,
     })
 }
@@ -124,24 +149,31 @@ fn hide_codex_overlay(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn get_app_snapshot(state: State<'_, CodexState>) -> Result<AppSnapshot, String> {
-    let manager = state.get()?;
-    manager.app_snapshot().await
+async fn get_app_snapshot(
+    state: State<'_, CodexState>,
+    on_diary: Channel<DiaryUpdate>,
+) -> Result<AppSnapshot, String> {
+    state.get()?.app_snapshot(on_diary)
 }
 
 #[tauri::command]
 async fn save_settings(
     state: State<'_, CodexState>,
     settings: AppSettings,
-) -> Result<AppSettings, String> {
-    let manager = state.get()?;
-    manager.save_settings(settings).await
+    webview: Webview,
+    on_update: Option<JavaScriptChannelId>,
+) -> Result<SavedSettings, String> {
+    let on_update = on_update.map(|id| id.channel_on(webview));
+    state.get()?.save_settings(settings, on_update).await
 }
 
 #[tauri::command]
-async fn inspect_codex_cli(state: State<'_, CodexState>) -> Result<CodexCliInfo, String> {
-    let manager = state.get()?;
-    Ok(manager.codex_cli_info().await)
+async fn inspect_codex_cli(
+    state: State<'_, CodexState>,
+    on_update: Channel<CodexCliUpdateInfo>,
+    force: bool,
+) -> Result<CodexCliInfo, String> {
+    Ok(state.get()?.codex_cli_info(Some(on_update), force).await)
 }
 
 #[tauri::command]
@@ -150,21 +182,8 @@ fn forget_diary_memory(state: State<'_, CodexState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn list_diaries(state: State<'_, CodexState>) -> Result<Vec<DiaryEntry>, String> {
-    Ok(state.get()?.list_diaries())
-}
-
-#[tauri::command]
 async fn retry_failed_diaries(state: State<'_, CodexState>) -> Result<usize, String> {
     state.get()?.retry_failed_reflections()
-}
-
-#[tauri::command]
-async fn check_codex_cli_update(
-    state: State<'_, CodexState>,
-    force: bool,
-) -> Result<CodexCliUpdateInfo, String> {
-    Ok(state.get()?.check_cli_update(force).await)
 }
 
 #[tauri::command]
@@ -176,46 +195,12 @@ async fn update_codex_cli(
     state.get()?.update_cli(&path, &version).await
 }
 
-#[cfg(target_os = "macos")]
-fn setup_macos_menu(app: &tauri::App) -> tauri::Result<()> {
-    use tauri::menu::{MenuItem, MenuItemKind, PredefinedMenuItem};
-    use tauri::Emitter;
-
-    if let Some(menu) = app.menu() {
-        if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
-            let settings = MenuItem::with_id(app, "settings", "设置…", true, Some("Cmd+,"))?;
-            app_menu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
-        }
-    }
-    app.on_menu_event(|app, event| {
-        if event.id() == "settings" {
-            if let Some(main) = app.get_webview_window("main") {
-                let _ = main.unminimize();
-                let _ = main.set_focus();
-                let _ = main.emit("open-settings", ());
-            }
-        }
-    });
-    Ok(())
-}
-
 pub fn run() {
     let context = tauri::generate_context!();
     #[cfg(target_os = "macos")]
     let context = {
         let mut context = context;
-        let main = context
-            .config_mut()
-            .app
-            .windows
-            .iter_mut()
-            .find(|window| window.label == "main")
-            .expect("缺少主窗口配置");
-        main.decorations = true;
-        main.title_bar_style = tauri::TitleBarStyle::Overlay;
-        main.hidden_title = true;
-        main.background_color = Some(tauri::utils::config::Color(23, 61, 51, 255));
-        main.height = 360.0;
+        macos::configure(&mut context);
         context
     };
 
@@ -224,7 +209,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(target_os = "macos")]
-            setup_macos_menu(app)?;
+            macos::setup_menu(app)?;
             let storage = Arc::new(
                 Storage::for_app(app.path().app_data_dir()?).map_err(std::io::Error::other)?,
             );
@@ -247,6 +232,7 @@ pub fn run() {
             get_app_snapshot,
             inspect_codex_window,
             open_codex_context_permissions,
+            current_app_bundle_name,
             reveal_current_app,
             arm_codex_overlay,
             record_desktop_feedback,
@@ -254,10 +240,8 @@ pub fn run() {
             hide_codex_overlay,
             save_settings,
             inspect_codex_cli,
-            list_diaries,
             forget_diary_memory,
             retry_failed_diaries,
-            check_codex_cli_update,
             update_codex_cli
         ])
         .run(context)

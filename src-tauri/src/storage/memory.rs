@@ -463,7 +463,7 @@ mod tests {
         assert_eq!(retry.job.recent_events, events);
         let entry = finish(&store, &retry, true);
         assert_eq!(entry.memory_id.as_ref(), Some(&first.id));
-        assert_eq!(store.list_diaries()[0].memory_id, entry.memory_id);
+        assert_eq!(store.list_diaries().unwrap()[0].memory_id, entry.memory_id);
         let next = enqueue(&store, "2026-12-03", Correction, "逗号改错了");
         assert!(next.job.callback.is_none());
         drop((a, c, retry, next));
@@ -486,7 +486,7 @@ mod tests {
         let retry = store.claim_pending().unwrap().pop().unwrap();
         assert!(retry.job.recent.is_empty() && retry.job.recent_events.is_empty());
         finish(&store, &retry, false);
-        assert_eq!(store.list_diaries().len(), 3);
+        assert_eq!(store.list_diaries().unwrap().len(), 3);
         let fresh = enqueue(&store, "2026-12-01", Reward, "这次没动标点");
         assert!(fresh.job.callback.is_none() && fresh.job.recent.is_empty());
         assert!(fresh.job.recent_events.is_empty());

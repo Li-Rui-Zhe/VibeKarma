@@ -103,10 +103,6 @@ impl Storage {
         writeln!(file, "{line}").map_err(|error| format!("无法写入事件日志：{error}"))
     }
 
-    pub fn list_diaries(&self) -> Vec<DiaryEntry> {
-        self.read_diaries().unwrap_or_default()
-    }
-
     pub fn write_diary(&self, draft: DiaryDraft) -> Result<DiaryEntry, String> {
         let _guard = self
             .write_lock
@@ -141,7 +137,7 @@ impl Storage {
             .map_err(|error| format!("无法打开日记数据库：{error}"))
     }
 
-    fn read_diaries(&self) -> Result<Vec<DiaryEntry>, String> {
+    pub fn list_diaries(&self) -> Result<Vec<DiaryEntry>, String> {
         self.read_entries(&self.open_database()?)
     }
 
@@ -286,6 +282,35 @@ mod tests {
 
     use super::{initialize_database, insert_diary};
     use crate::models::DiaryEntry;
+
+    #[test]
+    fn chat_settings_default_on_and_respect_saved_choices() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let storage = super::Storage::new(root.clone()).unwrap();
+        assert!(storage.load_settings().local_session);
+        assert!(storage.load_settings().reads_chat());
+
+        std::fs::write(root.join("settings.json"), r#"{"localOnly":true}"#).unwrap();
+        assert!(!storage.load_settings().reads_chat());
+
+        std::fs::write(root.join("settings.json"), r#"{"diaryName":"老板"}"#).unwrap();
+        let mut settings = storage.load_settings();
+        assert!(settings.local_session);
+        assert_eq!(settings.diary_name, "老板");
+        assert!(settings.reads_chat());
+
+        settings.read_chat = false;
+        storage.save_settings(&settings).unwrap();
+        let saved = storage.load_settings();
+        assert!(!saved.reads_chat());
+        assert!(saved.local_session);
+        assert!(!saved.local_only);
+
+        settings.local_session = false;
+        storage.save_settings(&settings).unwrap();
+        assert!(!storage.load_settings().local_session);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn sqlite_diary_round_trip_keeps_first_person_text() {

@@ -13,7 +13,7 @@ pub(super) fn matches_window(frame: [f64; 4], expected: [f64; 4]) -> bool {
         .all(|(actual, expected)| actual.is_finite() && (actual - expected).abs() <= 2.0)
 }
 pub(super) const EMPTY_CONTEXT: &str =
-    "暂时没有读到聊天正文。请保持有消息的会话可见，应用会自动重新检测。";
+    "暂时没有读到聊天正文。请保持有消息的会话可见，然后重新检测。";
 const MAX_NODES: usize = 2_000;
 const MAX_DEPTH: usize = 48;
 const READ_TIMEOUT: Duration = Duration::from_secs(3);

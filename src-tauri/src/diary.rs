@@ -368,7 +368,7 @@ mod tests {
     fn diary_name_is_data_even_without_context() {
         for kind in ["奖励日记", "挨打日记"] {
             let mut entry = job(kind);
-            for (name, expected) in [("  Rick  ", "Rick"), ("  ", "你"), ("阿瑞", "阿瑞")] {
+            for (name, expected) in [("  Rick  ", "Rick"), ("  ", "你"), ("老板", "老板")] {
                 let prompt = diary_prompt(&entry, name);
                 assert!(prompt.contains(&format!("称呼与你一起工作的人为{}。", json!(expected))));
                 entry.reason = None;

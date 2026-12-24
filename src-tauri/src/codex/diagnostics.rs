@@ -144,7 +144,17 @@ pub(super) fn timeout_failure(resolved: &ResolvedCodex) -> String {
 }
 
 pub(super) fn update_help(resolved: &ResolvedCodex) -> String {
-    format_help("update", "使用新模型前，建议检查并更新实际调用的 Codex CLI。更新后点击重新检测即可，无需重启 VibeKarma。", resolved, "用户主动检查 CLI 更新；尚未确认版本过旧。")
+    let version = resolved.version.as_deref().unwrap_or("未知");
+    let path = resolved.path.display();
+    let source = resolved.source.label();
+    let action = if super::updater::is_bundled(resolved) {
+        "如需升级，请更新 Codex 桌面客户端，保留应用内的 CLI 文件。"
+    } else {
+        "请核对这一路径的安装方式。如有新版本，请按原安装方式更新并验证同一路径的版本。"
+    };
+    format!(
+        "请帮我检查 VibeKarma 正在使用的 Codex CLI 是否需要更新。\n版本：{version}\n来源：{source}\n路径：{path}\n\n{action}完成后请提醒我在 VibeKarma 中点击「重新检测」。"
+    )
 }
 
 fn format_help(code: &str, summary: &str, resolved: &ResolvedCodex, detail: &str) -> String {
@@ -160,7 +170,7 @@ fn format_help(code: &str, summary: &str, resolved: &ResolvedCodex, detail: &str
         "network" => "优先检查网络、代理和服务状态，不要仅因超时就重装 CLI。若近期切换新模型，再检查 CLI 更新。",
         "authentication" => "优先检查这一路径的 CLI 登录状态，以及 VibeKarma 使用的 CODEX_HOME 和 Provider 配置。不要输出密钥或登录凭据。",
         "model" => "检查 CLI 更新及错误中的模型名称；若更新后仍失败，继续检查模型是否存在、账号是否有权访问、Provider 是否支持。不要擅自更换模型或改写用户配置。",
-        "compatibility" | "update" => "检查并更新实际调用的 CLI，不要擅自更换模型或改写用户配置。",
+        "compatibility" => "检查并更新实际调用的 CLI，不要擅自更换模型或改写用户配置。",
         _ => "根据错误详情定位原因；若与新模型有关，先检查 CLI 更新。不要擅自更换模型或改写用户配置。",
     };
     format!(
@@ -252,5 +262,7 @@ mod tests {
         let message = update_help(&resolved);
         assert!(message.contains("请更新 Codex 桌面客户端"));
         assert!(!message.contains("npm install -g"));
+        assert!(!message.contains(SUPPORT_MARKER));
+        assert!(!message.contains("错误详情"));
     }
 }

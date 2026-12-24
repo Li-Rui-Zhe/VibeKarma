@@ -4,6 +4,8 @@ export interface RewardShapePoint {
 }
 
 export interface RewardShape {
+  centerX: number;
+  centerY: number;
   path: string;
   viewWidth: number;
   viewHeight: number;
@@ -39,6 +41,8 @@ export function buildRewardShape(points: RewardShapePoint[]): RewardShape | null
   const scale = targetMax / viewMax;
 
   return {
+    centerX: bounds.x + bounds.width / 2,
+    centerY: bounds.y + bounds.height / 2,
     path: smoothClosedPath(localPoints),
     viewWidth,
     viewHeight,

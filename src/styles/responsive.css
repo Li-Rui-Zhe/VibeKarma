@@ -1,0 +1,39 @@
+@media (max-width: 900px) {
+  .book-shell__toolbar {
+    grid-template-columns: 36px minmax(0, 1fr) auto auto;
+    gap: 9px;
+    padding-inline: 14px;
+  }
+  .book-shell__title { font-size: 14px; }
+  .book-shell__count { display: none; }
+  .diary-filters { width: 190px; }
+  .book-area { padding-inline: 48px; }
+}
+
+@media (max-width: 820px) {
+  .book-area { --cover-display-shift: 0px; }
+  .book-cover-guide { display: none; }
+}
+
+@media (max-width: 720px) {
+  .book-shell__title { display: none; }
+  .book-shell__toolbar { grid-template-columns: 36px 1fr auto; }
+  .diary-filters { width: 100%; }
+  .book-page-jump > span { display: none; }
+  .book-page-jump { min-width: 36px; }
+  .karma-app .book-page-jump { width: 38px; }
+  .karma-app .book-shell__tools { justify-content: start; }
+  .karma-app .diary-filters { width: 180px; }
+}
+
+@media (min-width: 721px) {
+  .karma-app .book-shell__toolbar {
+    grid-template-columns: 32px auto 1fr auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

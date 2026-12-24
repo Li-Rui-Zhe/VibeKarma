@@ -7,11 +7,12 @@ import {
   getFirstContentSpreadPage,
   getLastContentSpreadPage,
   paginateDiaryBody,
-} from "./DiaryBook";
+} from "../lib/diaryPagination";
 
 function diary(id: string, body = "今天只记这一小段。"): DiaryEntry {
   return {
     id,
+    memoryId: null,
     createdAt: "2026-07-30T12:00:00+08:00",
     kind: "奖励日记",
     title: `奖励日记：${id}`,

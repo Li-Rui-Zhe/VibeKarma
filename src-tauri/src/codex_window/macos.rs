@@ -1,12 +1,32 @@
-use std::ffi::{c_char, c_void, CStr};
+use std::{
+    ffi::{c_char, c_void, CStr},
+    time::Duration,
+};
 
 use super::{WindowBounds, WindowTarget};
 
 #[path = "macos/accessibility.rs"]
 mod accessibility;
 
-pub(super) fn request_accessibility() -> Result<(), String> {
-    accessibility::request_accessibility()
+pub(super) async fn open_context_permissions() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(accessibility::request_accessibility)
+        .await
+        .map_err(|error| format!("无法请求辅助功能权限：{error}"))??;
+    let mut command = tokio::process::Command::new("/usr/bin/open");
+    command
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let status = tokio::time::timeout(Duration::from_secs(5), command.status())
+        .await
+        .map_err(|_| "打开系统设置超时，请手动进入系统设置 → 隐私与安全性 → 辅助功能。".to_owned())?
+        .map_err(|error| format!("无法打开系统设置：{error}"))?;
+    if !status.success() {
+        return Err("请手动进入系统设置 → 隐私与安全性 → 辅助功能，允许 VibeKarma。".into());
+    }
+    Ok(())
 }
 
 type CFIndex = isize;
@@ -117,11 +137,11 @@ pub(super) fn read_context(
     target: WindowTarget,
     permission: Option<bool>,
     request: super::SessionRequest,
-) -> Result<(String, bool, Option<String>), String> {
+) -> Result<(String, Option<String>), String> {
     let mut token = None;
     let text =
         accessibility::read_window_context(target, permission == Some(true), &request, &mut token)?;
-    Ok((text, false, token))
+    Ok((text, token))
 }
 
 pub(super) fn window_bounds(handle: i64, expected_process_id: u32) -> Option<WindowBounds> {

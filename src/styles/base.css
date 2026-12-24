@@ -1,0 +1,411 @@
+@font-face {
+  font-family: "CEF Fonts CJK";
+  src: url("../assets/fonts/CEFFontsCJK-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #28312d;
+  background: #e3e6e2;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  letter-spacing: 0;
+  --forest: #173d33;
+  --forest-soft: #31564b;
+  --paper: #f6f0e3;
+  --paper-light: #fbf8ef;
+  --ink: #28312d;
+  --correction: #96363b;
+  --correction-dark: #64262a;
+  --reward: #73631c;
+  --gold: #b58a34;
+  --line: #d8cfbd;
+  --muted: #777a72;
+}
+
+* { box-sizing: border-box; }
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+html[data-surface="overlay"],
+html[data-surface="overlay"] body,
+html[data-surface="overlay"] #root {
+  background: transparent !important;
+}
+
+button,
+input,
+textarea { font: inherit; letter-spacing: 0; }
+
+button { color: inherit; }
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #ad8030;
+  outline-offset: 2px;
+}
+
+button:disabled { cursor: not-allowed; opacity: 0.46; }
+
+.karma-app {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  color-scheme: light;
+  --ui-gutter: 20px;
+  --ui-inline-gap: 8px;
+  --ui-icon-column: 32px;
+  --ui-action-columns: 108px var(--ui-icon-column);
+  --ui-toolbar: var(--forest);
+  --ui-toolbar-label: #fff8e8;
+  --ui-toolbar-line: rgb(226 214 175 / 22%);
+  --ui-toolbar-hover: rgb(248 238 215 / 11%);
+  --ui-window: #f7f5ee;
+  --ui-surface: #fffef9;
+  --ui-label: #20342d;
+  --ui-secondary: #62685f;
+  --ui-border: #dbd9cc;
+  --ui-hover: #eeeee6;
+  --ui-accent: var(--forest);
+  --ui-accent-hover: #27584a;
+  --ui-tint: #e3ece4;
+  --ui-gold-wash: #f2e3be;
+  --ui-error: #9a3735;
+  --ui-radius: 8px;
+  grid-template-rows: 52px minmax(0, 1fr);
+  color: var(--ui-label);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--ui-window);
+}
+.karma-app.karma-app--control {
+  --ui-window: #f8f6ef;
+  --ui-border: #dedacc;
+  --ui-secondary: #61685f;
+}
+.karma-app button {
+  transition: color 140ms, background-color 140ms, border-color 140ms, box-shadow 140ms, transform 140ms;
+}
+.karma-app--diary {
+  grid-template-rows: 42px minmax(0, 1fr);
+  background: #e8e5dc;
+}
+
+.karma-header {
+  position: relative;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: auto minmax(20px, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding-left: 14px;
+  color: #f7f0df;
+  background:
+    radial-gradient(circle at 18% -55%, rgb(76 123 105 / 32%), transparent 38%),
+    linear-gradient(96deg, #143a30 0%, #173d33 58%, #12342c 100%);
+  border-bottom: 2px solid #b78a34;
+  box-shadow: 0 4px 18px rgb(22 47 39 / 18%);
+  user-select: none;
+}
+
+.karma-header--diary {
+  grid-template-columns: auto minmax(20px, 1fr) auto;
+  gap: 0;
+  padding-left: 12px;
+  color: #f7eedc;
+  background:
+    radial-gradient(circle at 18% -90%, rgb(76 123 105 / 30%), transparent 42%),
+    linear-gradient(96deg, #143a30 0%, #173d33 58%, #12342c 100%);
+  border-bottom: 1px solid #b78a34;
+  box-shadow: 0 3px 12px rgb(22 47 39 / 16%);
+}
+
+.diary-titlebar__brand {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: 8px;
+  color: #fff6e4;
+  font-family: Georgia, "Microsoft YaHei", serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 18%);
+}
+
+.karma-header--diary .brand { gap: 0; }
+.karma-header.karma-header--diary .brand .brand__mark {
+  width: 26px;
+  height: 26px;
+  flex-basis: 26px;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 24%));
+}
+
+.karma-header--diary .window-controls { grid-template-columns: repeat(3, 44px); }
+.karma-header--diary .window-control {
+  width: 44px;
+  color: #f7eedc;
+}
+.karma-header--diary .window-control:hover {
+  color: #fff8e8;
+  background: rgb(255 248 229 / 11%);
+}
+.karma-header--diary .window-control--close:hover { color: #fff; background: #7f3437; }
+
+.karma-header__leading {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+}
+
+.karma-header__leading > .brand { pointer-events: none; }
+
+.karma-app[data-macos] { grid-template-rows: 36px minmax(0, 1fr); }
+.karma-app[data-macos].karma-app--diary { grid-template-rows: minmax(0, 1fr); }
+
+.karma-app[data-macos] .karma-header {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline: var(--ui-gutter);
+  background: var(--ui-toolbar);
+  border-bottom: 0;
+  box-shadow: none;
+}
+
+.karma-app[data-macos] .header-settings {
+  height: 28px;
+  color: var(--ui-toolbar-label);
+  background: transparent;
+  border-color: transparent;
+}
+.karma-app[data-macos] .header-settings:hover {
+  color: white;
+  background: var(--ui-toolbar-hover);
+}
+
+.brand { display: flex; min-width: 0; align-items: center; gap: 11px; }
+.brand__mark {
+  display: block;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  filter: drop-shadow(0 3px 4px rgb(35 54 47 / 15%));
+}
+.brand__copy { display: flex; min-width: 0; flex-direction: column; }
+.brand__copy strong {
+  color: #1c332b;
+  font-family: Georgia, "Microsoft YaHei", serif;
+  font-size: 17px;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.brand__copy span {
+  margin-top: 5px;
+  color: #8b8578;
+  font-family: Georgia, serif;
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+.brand--compact .brand__mark { width: 30px; height: 30px; }
+
+.karma-header .brand { gap: 9px; }
+.karma-header .brand__mark {
+  width: 40px;
+  height: 40px;
+  flex-basis: 40px;
+  filter: drop-shadow(0 3px 6px rgb(0 0 0 / 25%));
+}
+.karma-header .brand__copy strong {
+  color: #fff8e8;
+  font-size: 16px;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 18%);
+}
+.karma-header .brand__copy span {
+  margin-top: 4px;
+  color: #d7c39a;
+}
+
+.titlebar-back {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px 0 6px;
+  color: #f6eddc;
+  font-size: 11px;
+  background: transparent;
+  border: 1px solid rgb(222 197 144 / 30%);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.titlebar-back:hover {
+  background: rgb(255 248 229 / 10%);
+  border-color: rgb(222 197 144 / 55%);
+}
+
+.diary-command,
+.icon-button {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #fbf8f0;
+  border: 1px solid #cfc5b2;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.icon-button { width: 38px; }
+.karma-header > .icon-button { justify-self: start; }
+.icon-button--quiet {
+  color: #8a887f;
+  border-color: transparent;
+  background: transparent;
+}
+.icon-button--quiet:not(:disabled):hover { color: var(--forest); background: rgb(23 61 51 / 6%); }
+
+.header-settings {
+  grid-column: 3;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: #eadbbd;
+  background: transparent;
+  border: 1px solid rgb(222 197 144 / 30%);
+  border-radius: 8px;
+  cursor: pointer;
+  place-items: center;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.header-settings:hover {
+  color: #173d33;
+  background: #f6edd8;
+  border-color: #f6edd8;
+}
+
+.diary-command {
+  justify-self: end;
+  gap: 8px;
+  min-width: 112px;
+  height: 36px;
+  padding: 0 9px 0 11px;
+  color: #f8efd9;
+  font-family: Georgia, "Microsoft YaHei", serif;
+  background: rgb(9 37 29 / 24%);
+  border-color: rgb(222 197 144 / 66%);
+}
+
+.diary-command:hover {
+  color: #173d33;
+  background: #f6edd8;
+  border-color: #f6edd8;
+  transform: none;
+}
+
+.diary-command > svg {
+  width: 21px;
+  height: 21px;
+  overflow: visible;
+}
+
+.diary-command__label {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.diary-command .diary-command__count {
+  display: grid;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  color: #173d33;
+  font-size: 9px;
+  font-family: Inter, "Segoe UI", sans-serif;
+  background: #f2e4bd;
+  border-radius: 10px;
+  place-items: center;
+}
+
+.diary-command.is-active {
+  color: #173d33;
+  background: #f2e4bd;
+  border-color: #f2e4bd;
+}
+.diary-command.is-active .diary-command__count,
+.diary-command:hover .diary-command__count {
+  color: #fff8e8;
+  background: #173d33;
+}
+.diary-command.is-writing .diary-trace-icon__leaf {
+  transform-origin: 40px 32px;
+  animation: diary-leaf-turn 0.82s ease-in-out infinite alternate;
+}
+
+.window-controls {
+  display: grid;
+  grid-column: -2;
+  align-self: stretch;
+  grid-template-columns: repeat(3, 42px);
+}
+
+.window-control {
+  position: relative;
+  display: grid;
+  width: 42px;
+  height: 100%;
+  padding: 0;
+  color: #f7eedc;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  cursor: default;
+  place-items: center;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.window-control:hover { background: rgb(255 248 229 / 11%); }
+.window-control:active { background: rgb(255 248 229 / 17%); }
+.window-control--close:hover { color: #fff; background: #7f3437; }
+.window-control--close:active { background: #68272a; }
+
+.window-control__maximize {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border: 1.4px solid currentColor;
+}
+
+.window-control__maximize.is-restore {
+  position: relative;
+  margin: 2px 0 0 -2px;
+}
+
+.window-control__maximize.is-restore::before {
+  position: absolute;
+  z-index: -1;
+  top: -4px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border: 1.4px solid currentColor;
+  content: "";
+}

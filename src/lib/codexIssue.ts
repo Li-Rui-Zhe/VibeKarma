@@ -1,3 +1,4 @@
+import { platformName } from "./platform";
 import type { CodexCliInfo, CodexCliUpdateInfo } from "../types";
 
 export const CODEX_SUPPORT_PROMPT_MARKER = "[VIBEKARMA_CODEX_SUPPORT_PROMPT]";
@@ -6,11 +7,11 @@ export interface CodexIssueText {
   summary: string;
   prompt: string;
   copyable: boolean;
-  kind: "model" | "network" | "authentication" | "compatibility" | "execution" | "update" | "updateFailure" | "setup" | "internal";
+  kind: "model" | "network" | "authentication" | "compatibility" | "execution" | "updateFailure" | "setup" | "internal";
 }
 
 export function parseCodexIssue(value: string): CodexIssueText {
-  const category = value.match(/\[VIBEKARMA_CODEX_ISSUE:(model|network|authentication|compatibility|execution|update|updateFailure)\]\n?/);
+  const category = value.match(/\[VIBEKARMA_CODEX_ISSUE:(model|network|authentication|compatibility|execution|updateFailure)\]\n?/);
   const kind = category?.[1] as CodexIssueText["kind"] | undefined;
   if (category) value = value.replace(category[0], "");
   const marker = `\n\n${CODEX_SUPPORT_PROMPT_MARKER}\n`;
@@ -32,12 +33,11 @@ export function cliUpdateFailure(
   cli: CodexCliInfo | null,
   update: CodexCliUpdateInfo | null,
 ): string {
-  const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent;
   const source = cli?.source === "desktopBundled" ? "桌面客户端内置 CLI"
     : cli?.source === "userConfigured" ? "手动指定 CLI" : cli?.source === "externalCli" ? "外部 CLI" : "尚未确认";
   const details = parseCodexIssue(error).summary;
   const context = [
-    `操作系统：${/Macintosh|Mac OS X/i.test(userAgent) ? "macOS" : /Windows/i.test(userAgent) ? "Windows" : "其他"}`,
+    `操作系统：${platformName}`,
     `来源：${source}`,
     `实际调用路径：${update?.path ?? cli?.path ?? "未能获取，请在 VibeKarma 设置中重新检测"}`,
     `更新前版本：${update?.currentVersion ?? cli?.version ?? "未能读取"}`,
@@ -49,7 +49,7 @@ export function cliUpdateFailure(
   return redactCredentials(`[VIBEKARMA_CODEX_ISSUE:updateFailure]\n${summary}\n\n${CODEX_SUPPORT_PROMPT_MARKER}\n${prompt}`);
 }
 
-function redactCredentials(value: string): string {
+export function redactCredentials(value: string): string {
   return value
     .replace(/\/(?:Users|home)\/[^/\r\n]+(?=\/)/g, "~")
     .replace(/[A-Z]:\\Users\\[^\\\r\n]+(?=\\)/gi, "%USERPROFILE%")
@@ -69,8 +69,6 @@ export function codexIssueGuide(kind: CodexIssueText["kind"]) {
       return { title: "Codex 连接遇到问题", action: "先检查网络和代理，恢复后重试日记。超时也可能与模型列表刷新有关。" };
     case "authentication":
       return { title: "检查 Codex 登录状态", action: "检查当前 CLI 的登录状态和 Provider 配置。" };
-    case "update":
-      return { title: "Codex CLI 更新帮助", action: "按原安装方式更新。更新后重新检测即可，无需重启应用。" };
     case "updateFailure":
       return { title: "CLI 更新未完成", action: "检查网络或安装路径，也可以复制下面的说明，让 Codex 帮你修复。" };
     case "execution":

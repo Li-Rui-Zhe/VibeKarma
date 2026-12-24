@@ -12,7 +12,7 @@
 | Rust | stable |
 | Windows 原生构建 | Visual C++ Build Tools、Windows SDK、WebView2 Runtime |
 | macOS 原生构建 | Xcode Command Line Tools |
-| 使用日记功能 | 生成日记需要已登录的 Codex CLI 和可见的 Codex 窗口。本机记录可以独立使用。 |
+| 使用日记功能 | 生成日记需要已登录的 Codex CLI 和可见的 Codex 窗口。窗口或 CLI 不可用时自动在本机保存反馈。 |
 
 ## 启动
 
@@ -71,15 +71,40 @@ cargo run --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
 
 ```text
 src/
-  App.tsx                       控制台、设置、CLI 状态与修复弹窗
-  OverlayApp.tsx                透明交互层、画饼与反馈
+  App.tsx                       控制台、视图切换与弹窗组装
+  hooks/useAppSnapshot.ts       启动重试、设置与日记的增量更新
+  hooks/useDiary.ts             日记生成通知、异常处理与手动重试
+  hooks/useSettings.ts          设置草稿、保存与忘记旧事
+  hooks/useCodexWindow.ts       窗口轮询与按需聊天检测
+  hooks/useCodexCli.ts          CLI 检测、路径校验、更新与异常状态
+  hooks/useFeedback.ts          手势、目标窗口与反馈提交
+  components/KarmaHeader.tsx    标题栏与窗口按钮
+  components/CodexSettingsDialog.tsx  日记、聊天与 CLI 设置
+  components/CodexErrorDialog.tsx     诊断与重试
+  components/CliUpdatePanel.tsx       CLI 版本与更新操作
+  OverlayApp.tsx                互动会话、窗口事件与反馈回传
+  components/OverlaySurface.tsx  互动提示与取消操作
+  components/WhipOverlay.tsx     挥鞭、命中特效与放手
+  components/RewardOverlay.tsx   画饼手势与成形动画
   components/ChatContextAccess.tsx  聊天读取、Mac 授权与返回检测
   components/FeedbackAction.tsx  鞭策与奖励入口
-  components/WhipPhysics.tsx     鞭子的物理运动与抽击反馈
-  components/DiaryBook.tsx       翻页、筛选与长文分页
-  lib/backend.ts                原生命令与浏览器预览数据
+  components/WhipPhysics.tsx     动画帧调度与局部画布绘制
+  lib/whipSimulation.ts         鞭子运动、碰撞和命中判定
+  components/DiaryBook.tsx       翻页、筛选与旧事跳转
+  components/DiaryPages.tsx      封面、扉页、正文与记忆链接
+  hooks/useBookMotion.ts        页面缩放、封面翻动与指针跟随
+  lib/diaryPagination.ts        长文测量、分页与跨页定位
+  lib/backend.ts                Tauri 命令、事件订阅、窗口与文件选择器
+  ipc.generated.ts              Rust 模型生成的前后端通信类型
+  types.ts                      前端交互类型与通信类型导出
+  lib/preview.ts                浏览器预览数据
+  lib/platform.ts               平台识别
+  styles/                       按功能组织的样式
 src-tauri/src/
-  codex.rs                      CLI 调度、日记生成与失败重试
+  bindings.rs                   测试时导出和校验 TypeScript 类型
+  macos.rs                      macOS 菜单、标题栏与访达定位
+  codex.rs                      应用快照、设置与 CLI 调度
+  codex/reflection.rs           本机记录、日记生成、并发控制与失败重试
   diary.rs                      日记语气、创作素材、输出解析
   codex/resolver.rs              CLI 检测、路径与调用优先级
   codex/updater.rs               更新方式识别、执行与原路径验证
@@ -93,7 +118,19 @@ src-tauri/src/
 docs/media/                     GitHub 首页的展示图片和 GIF
 ```
 
-反馈只静默记录一次，再由独立的 CLI 进程写日记；它不会注入或改写当前 Codex 对话。
+控制台每 5 秒检查窗口和授权状态。开启「读取当前聊天」后，进入「聊天读取」或手动检测时才检查聊天可读性。开启本地会话后，互动开始时尝试匹配会话，提交时核对身份并读取内容。反馈只静默记录一次，再由独立的 CLI 进程写日记。
+
+主窗口读取应用快照时同时注册日记更新通道。Rust 在同一把锁下切换通道和读取快照，返回正在执行及等待执行的任务总数、待重试数。前端先应用快照，再按顺序处理提前到达的更新。任务完成时仅传回新增日记和当前计数，本机保存则通过反馈回执返回日记。
+
+CLI 检测与更新检查共用当次解析结果。本机状态先返回，版本检查通过 Tauri Channel 异步返回。执行更新前会重新核对目标路径与版本。
+
+## 更新前后端类型
+
+变更 `models.rs` 或窗口通信结构后，在仓库根目录用以下命令更新 `src/ipc.generated.ts`，并将生成文件与模型一起提交。新增通信模型需要在 `bindings.rs` 的导出列表中注册。常规 Rust 测试会检查两侧类型是否一致。
+
+```bash
+UPDATE_IPC_TYPES=1 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib bindings::ipc_types_match
+```
 
 ## 验证聊天读取
 
@@ -102,7 +139,8 @@ docs/media/                     GitHub 首页的展示图片和 GIF
 1. 关闭「优先读取本地会话」，确认只读取窗口文字。开启后展开侧栏，确认标题唯一时能看到「已匹配」。
 2. 提交前切换会话，检查本次反馈跳过聊天。将两个会话改为同名，确认不会根据更新时间猜测会话。
 3. 用超过五轮的会话检查读取上限。对话解析保留最近五轮、最多 12,000 个字符，跳过工具输出和过程消息。
-4. 在「仅在本机记录」模式下，确认不读取聊天、不调用日记模型。
+4. 关闭「读取当前聊天」，确认窗口和会话读取均停用，重试会跳过缓存的聊天，CLI 仍可根据反馈写日记。
+5. 模拟 CLI 或窗口不可用，确认自动生成本机记录。旧配置 `localOnly: true` 需在日记设置中主动启用写作，启用时聊天读取关闭。
 
 自动化测试使用临时 SQLite 和合成 JSONL，覆盖重名、错误元数据、会话变化与窗口回退。CI 的启动检查验证应用和数据库初始化，实际的侧栏匹配仍需在 Codex 桌面端验证。
 
@@ -125,10 +163,10 @@ Windows 商店版客户端位于系统管理的 `WindowsApps` 目录，内部 CL
 
 ## 本地数据
 
-默认使用系统应用数据目录。Windows 首次检测到旧目录 `D:\VibeKarmaData` 时，按 ID 合并旧日记，原日志归入 `events/legacy`。缺少当前设置时仅导入记录模式，CLI 路径、配置目录和环境变量需重新指定。导入失败会写入 `legacy_import_failed` 事件，下次启动重试。显式指定 `VIBEKARMA_DATA_DIR` 时跳过导入。
+默认使用系统应用数据目录。Windows 首次检测到旧目录 `D:\VibeKarmaData` 时，按 ID 合并旧日记，原日志归入 `events/legacy`。缺少当前设置时导入旧版本机偏好、称呼、聊天读取和本地会话开关，CLI 路径、配置目录和环境变量需重新指定。导入失败会写入 `legacy_import_failed` 事件，下次启动重试。显式指定 `VIBEKARMA_DATA_DIR` 时跳过导入。
 
 ```text
-settings.json                  日记模式、称呼、本地会话开关、CLI 路径、Codex 配置目录及额外环境变量
+settings.json                  旧版本机偏好、称呼、聊天读取和本地会话开关、CLI 路径、Codex 配置目录及额外环境变量
 events/YYYY-MM-DD.jsonl         反馈与本地事件
 vibekarma.sqlite3               日记数据库
 cli-update-cache/              更新缓存与临时下载

@@ -170,7 +170,7 @@ mod tests {
         let db = reopened.open_database().unwrap();
         db.execute_batch("CREATE TRIGGER fail BEFORE DELETE ON pending_diaries BEGIN SELECT RAISE(ABORT, 'fail'); END;").unwrap();
         assert!(reopened.finish_diary(&retry, draft.clone(), false).is_err());
-        assert!(reopened.list_diaries().is_empty());
+        assert!(reopened.list_diaries().unwrap().is_empty());
         db.execute_batch("DROP TRIGGER fail").unwrap();
         drop(db);
         drop(retry);
@@ -179,7 +179,7 @@ mod tests {
         reopened.finish_diary(&retry, draft, false).unwrap();
         drop(retry);
         assert_eq!(other.pending_count().unwrap(), 0);
-        assert_eq!(other.list_diaries().len(), 1);
+        assert_eq!(other.list_diaries().unwrap().len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 }

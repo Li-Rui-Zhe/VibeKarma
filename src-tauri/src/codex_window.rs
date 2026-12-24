@@ -21,6 +21,7 @@ mod windows;
 use self::windows as platform;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "NativeCodexWindowInfo"))]
 #[serde(rename_all = "camelCase")]
 pub struct CodexWindowInfo {
     pub ok: bool,
@@ -37,13 +38,7 @@ pub struct CodexWindowInfo {
     pub width: u32,
     #[serde(default)]
     pub height: u32,
-    #[serde(default)]
-    pub working: bool,
-    #[serde(default)]
-    pub editor_found: bool,
-    #[serde(default)]
-    pub editor_has_draft: bool,
-    #[serde(default, skip_serializing)]
+    #[serde(skip)]
     pub context: String,
     #[serde(default)]
     pub context_warning: Option<String>,
@@ -54,7 +49,7 @@ pub struct CodexWindowInfo {
     pub error: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct WindowBounds {
     left: i32,
     top: i32,
@@ -71,9 +66,25 @@ struct WindowTarget {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
+fn accessibility_status() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::accessibility_granted());
+    #[cfg(target_os = "windows")]
+    None
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+async fn find_window() -> Result<Option<WindowTarget>, String> {
+    tauri::async_runtime::spawn_blocking(platform::find_window)
+        .await
+        .map_err(|error| format!("窗口检测异常：{error}"))?
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 enum SessionRequest {
     WindowOnly,
     Detect,
+    Identify,
     Verify(String),
 }
 
@@ -83,17 +94,12 @@ pub async fn inspect(
     expected: Option<&CodexWindowInfo>,
     local_session: bool,
 ) -> Result<CodexWindowInfo, String> {
-    let target = tauri::async_runtime::spawn_blocking(platform::find_window)
-        .await
-        .map_err(|error| format!("窗口检测异常：{error}"))??;
+    let target = find_window().await?;
     let mut info = CodexWindowInfo {
         ok: true,
+        accessibility_granted: accessibility_status(),
         ..Default::default()
     };
-    #[cfg(target_os = "macos")]
-    {
-        info.accessibility_granted = Some(macos::accessibility_granted());
-    }
     let Some(target) = target else {
         info.error = Some("没有找到正在显示的 Codex 窗口".into());
         return Ok(info);
@@ -117,10 +123,9 @@ pub async fn inspect(
             _ => SessionRequest::WindowOnly,
         };
         match read_window(target, info.accessibility_granted, request).await {
-            Ok((text, working, token)) => {
+            Ok((text, token)) => {
                 info.session_token = token;
                 info.context = text;
-                info.working = working;
             }
             Err(warning) => info.context_warning = Some(warning),
         }
@@ -133,7 +138,7 @@ async fn read_window(
     target: WindowTarget,
     permission: Option<bool>,
     session_request: SessionRequest,
-) -> Result<(String, bool, Option<String>), String> {
+) -> Result<(String, Option<String>), String> {
     // Native accessibility calls can outlive the caller's timeout. Bound the
     // number of outstanding workers even for a non-responding provider.
     static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -166,25 +171,44 @@ pub async fn inspect(
     })
 }
 
-pub fn arm_overlay(
+pub async fn arm_overlay(
     app: &AppHandle,
     kind: &str,
-    target: &CodexWindowInfo,
+    mut target: CodexWindowInfo,
+    match_session: bool,
 ) -> Result<CodexWindowInfo, String> {
     if !matches!(kind, "correction" | "reward") {
         return Err("未知的反馈方式".to_owned());
     }
-    let mut info = target.clone();
-    ensure_visible_window(&info)?;
+    ensure_visible_window(&target)?;
+    // A status check can be minutes old. Bind the gesture to the current
+    // session before showing the overlay, without reading conversation text.
+    target.session_token = None;
+    target.context_warning = None;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if match_session {
+        let window = find_window()
+            .await?
+            .filter(|window| {
+                window.handle == target.handle && window.process_id == target.process_id
+            })
+            .ok_or("Codex 窗口已切换，请重新操作。")?;
+        match read_window(window, accessibility_status(), SessionRequest::Identify).await {
+            Ok((_, token)) => target.session_token = token,
+            Err(warning) => target.context_warning = Some(warning),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let _ = match_session;
     let overlay = app
         .get_webview_window("overlay")
         .ok_or_else(|| "透明覆盖窗口不存在".to_owned())?;
-    let bounds = current_window_bounds(&info)?;
+    let bounds = current_window_bounds(&target)?;
     apply_overlay_bounds(&overlay, bounds)?;
-    info.left = bounds.left;
-    info.top = bounds.top;
-    info.width = bounds.width;
-    info.height = bounds.height;
+    target.left = bounds.left;
+    target.top = bounds.top;
+    target.width = bounds.width;
+    target.height = bounds.height;
     overlay
         .show()
         .map_err(|error| format!("无法显示覆盖窗口：{error}"))?;
@@ -193,52 +217,51 @@ pub fn arm_overlay(
         .map_err(|error| format!("无法激活覆盖窗口：{error}"))?;
     app.emit_to("overlay", "overlay-arm", kind)
         .map_err(|error| format!("无法启动互动效果：{error}"))?;
-    track_window_bounds(overlay, info.handle, info.process_id);
-    Ok(info)
+    track_window_bounds(overlay, target.handle, target.process_id, bounds);
+    Ok(target)
 }
 
-#[cfg(not(target_os = "macos"))]
 fn apply_overlay_bounds(overlay: &WebviewWindow, bounds: WindowBounds) -> Result<(), String> {
+    // Core Graphics supplies logical points, Win32 supplies physical pixels.
+    #[cfg(target_os = "macos")]
+    let (position, size) = (
+        Position::Logical(LogicalPosition::new(bounds.left.into(), bounds.top.into())),
+        Size::Logical(LogicalSize::new(bounds.width.into(), bounds.height.into())),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (position, size) = (
+        Position::Physical(PhysicalPosition::new(bounds.left, bounds.top)),
+        Size::Physical(PhysicalSize::new(bounds.width, bounds.height)),
+    );
     overlay
-        .set_position(Position::Physical(PhysicalPosition::new(
-            bounds.left,
-            bounds.top,
-        )))
+        .set_position(position)
         .map_err(|error| format!("无法对齐 Codex 窗口：{error}"))?;
     overlay
-        .set_size(Size::Physical(PhysicalSize::new(
-            bounds.width,
-            bounds.height,
-        )))
-        .map_err(|error| format!("无法调整覆盖窗口：{error}"))
-}
-
-#[cfg(target_os = "macos")]
-fn apply_overlay_bounds(overlay: &WebviewWindow, bounds: WindowBounds) -> Result<(), String> {
-    // Core Graphics reports macOS window frames in logical points. Using logical
-    // Tauri coordinates keeps the overlay aligned on Retina and mixed-DPI screens.
-    overlay
-        .set_position(Position::Logical(LogicalPosition::new(
-            bounds.left as f64,
-            bounds.top as f64,
-        )))
-        .map_err(|error| format!("无法对齐 Codex 窗口：{error}"))?;
-    overlay
-        .set_size(Size::Logical(LogicalSize::new(
-            bounds.width as f64,
-            bounds.height as f64,
-        )))
+        .set_size(size)
         .map_err(|error| format!("无法调整覆盖窗口：{error}"))
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-fn track_window_bounds(overlay: WebviewWindow, handle: i64, process_id: u32) {
+fn track_window_bounds(
+    overlay: WebviewWindow,
+    handle: i64,
+    process_id: u32,
+    mut applied: WindowBounds,
+) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // A new gesture can start before the previous tracker observes the hidden overlay.
+    static GENERATION: AtomicUsize = AtomicUsize::new(0);
+    let generation = GENERATION.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(120)).await;
         let mut ticker = tokio::time::interval(Duration::from_millis(80));
         let mut hidden_polls = 0;
         loop {
             ticker.tick().await;
+            if GENERATION.load(Ordering::Relaxed) != generation {
+                break;
+            }
             match overlay.is_visible() {
                 Ok(true) => hidden_polls = 0,
                 Ok(false) => {
@@ -253,13 +276,24 @@ fn track_window_bounds(overlay: WebviewWindow, handle: i64, process_id: u32) {
             let Some(bounds) = platform::window_bounds(handle, process_id) else {
                 break;
             };
-            let _ = apply_overlay_bounds(&overlay, bounds);
+            if bounds != applied
+                && GENERATION.load(Ordering::Relaxed) == generation
+                && apply_overlay_bounds(&overlay, bounds).is_ok()
+            {
+                applied = bounds;
+            }
         }
     });
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn track_window_bounds(_overlay: WebviewWindow, _handle: i64, _process_id: u32) {}
+fn track_window_bounds(
+    _overlay: WebviewWindow,
+    _handle: i64,
+    _process_id: u32,
+    _applied: WindowBounds,
+) {
+}
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 fn current_window_bounds(info: &CodexWindowInfo) -> Result<WindowBounds, String> {
@@ -291,19 +325,11 @@ pub fn set_main_window_mode(app: &AppHandle, mode: &str) -> Result<(), String> {
         _ => return Err("未知的窗口模式".to_owned()),
     };
     #[cfg(target_os = "macos")]
-    {
-        if window.is_fullscreen().map_err(|error| error.to_string())? {
-            return Ok(());
-        }
-        let style = if mode == "diary" {
-            tauri::TitleBarStyle::Transparent
-        } else {
-            tauri::TitleBarStyle::Overlay
-        };
-        window
-            .set_title_bar_style(style)
-            .map_err(|error| format!("无法调整标题栏：{error}"))?;
+    if window.is_fullscreen().map_err(|error| error.to_string())? {
+        return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    crate::macos::set_title_bar(&window, mode)?;
     window
         .set_size(Size::Logical(tauri::LogicalSize::new(width, height)))
         .map_err(|error| format!("无法调整主窗口：{error}"))?;
@@ -328,26 +354,7 @@ pub(crate) fn ensure_visible_window(info: &CodexWindowInfo) -> Result<(), String
 pub async fn open_context_permissions() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        tauri::async_runtime::spawn_blocking(macos::request_accessibility)
-            .await
-            .map_err(|error| format!("无法请求辅助功能权限：{error}"))??;
-        let mut command = tokio::process::Command::new("/usr/bin/open");
-        command
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-        let status = tokio::time::timeout(Duration::from_secs(5), command.status())
-            .await
-            .map_err(|_| {
-                "打开系统设置超时，请手动进入系统设置 → 隐私与安全性 → 辅助功能。".to_owned()
-            })?
-            .map_err(|error| format!("无法打开系统设置：{error}"))?;
-        if !status.success() {
-            return Err("请手动进入系统设置 → 隐私与安全性 → 辅助功能，允许 VibeKarma。".into());
-        }
-        Ok(())
+        macos::open_context_permissions().await
     }
     #[cfg(not(target_os = "macos"))]
     Err("此授权入口仅适用于 macOS。".into())
@@ -367,9 +374,6 @@ mod tests {
             top: 0,
             width: 1000,
             height: 700,
-            working: false,
-            editor_found: false,
-            editor_has_draft: true,
             context: String::new(),
             accessibility_granted: None,
             context_warning: None,
@@ -423,10 +427,13 @@ mod tests {
 
     #[tokio::test]
     async fn inspect_returns_structured_window_state() {
-        let info = super::inspect(true, None, false)
+        let info = super::inspect(false, None, false)
             .await
             .expect("平台窗口检测应返回结构化结果");
         assert!(info.ok || info.error.is_some());
+        assert!(info.context.is_empty());
+        assert!(info.session_token.is_none());
+        assert!(info.context_warning.is_none());
         if info.ok && info.found {
             let bounds = super::current_window_bounds(&info)
                 .expect("the cached live Codex handle should resolve without another UI scan");

@@ -1,4 +1,4 @@
-use std::{cell::Cell, mem::size_of};
+use std::mem::size_of;
 
 use ::windows::{
     core::{BOOL, PWSTR},
@@ -163,7 +163,6 @@ impl Drop for Apartment {
 struct Reader {
     cache: IUIAutomationCacheRequest,
     condition: IUIAutomationCondition,
-    working: Cell<bool>,
 }
 
 fn ui_error(error: ::windows::core::Error) -> String {
@@ -206,20 +205,13 @@ impl ContextTree for Reader {
             {
                 return Ok(data);
             }
-            if control == UIA_ButtonControlTypeId || control == UIA_TextControlTypeId {
-                if node.CachedIsOffscreen().map_err(ui_error)?.as_bool() {
-                    return Ok(data);
-                }
-                let name = node.CachedName().map_err(ui_error)?.to_string();
-                if control == UIA_TextControlTypeId {
+            if control == UIA_ButtonControlTypeId {
+                return Ok(data);
+            }
+            if control == UIA_TextControlTypeId {
+                if !node.CachedIsOffscreen().map_err(ui_error)?.as_bool() {
                     data.kind = NodeKind::Text;
-                    data.text = Some(name);
-                } else if matches!(
-                    name.as_str(),
-                    "停止" | "Stop" | "Stop generating" | "停止生成"
-                ) && node.CachedIsEnabled().map_err(ui_error)?.as_bool()
-                {
-                    self.working.set(true);
+                    data.text = Some(node.CachedName().map_err(ui_error)?.to_string());
                 }
                 return Ok(data);
             }
@@ -325,7 +317,7 @@ pub(super) fn read_context(
     target: WindowTarget,
     _permission: Option<bool>,
     request: SessionRequest,
-) -> Result<(String, bool, Option<String>), String> {
+) -> Result<(String, Option<String>), String> {
     let budget = ReadBudget::new();
     let hwnd = HWND(target.handle as *mut _);
     if visible_pid(hwnd) != Some(target.process_id) {
@@ -347,7 +339,6 @@ pub(super) fn read_context(
             UIA_IsPasswordPropertyId,
             UIA_IsOffscreenPropertyId,
             UIA_AriaRolePropertyId,
-            UIA_IsEnabledPropertyId,
             UIA_NamePropertyId,
         ] {
             cache.AddProperty(property).map_err(ui_error)?;
@@ -363,7 +354,6 @@ pub(super) fn read_context(
         let reader = Reader {
             cache,
             condition: automation.CreateTrueCondition().map_err(ui_error)?,
-            working: Cell::new(false),
         };
         let (text, token) = session::resolve(
             &request,
@@ -371,7 +361,7 @@ pub(super) fn read_context(
             || context_reader::read_context(&reader, root.clone(), budget.clone()),
         )?;
         budget.check()?;
-        Ok((text, reader.working.get(), token))
+        Ok((text, token))
     }
 }
 

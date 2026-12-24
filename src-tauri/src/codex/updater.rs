@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::{process::Command, sync::Mutex, time::timeout};
 
 use super::resolver::{self, CodexSource, ResolvedCodex};
-use crate::models::{AppSettings, CodexCliInfo, CodexCliUpdateInfo};
+use crate::models::{AppSettings, CliUpdateStatus, CodexCliInfo, CodexCliUpdateInfo};
 
 const RELEASE_URL: &str = "https://releases.openai.com/codex/channels/latest";
 const FALLBACK_RELEASE_URL: &str = "https://api.github.com/repos/openai/codex/releases/latest";
@@ -48,15 +48,19 @@ impl UpdateMethod {
 }
 
 impl CliUpdater {
-    pub(super) async fn check(&self, settings: &AppSettings, force: bool) -> CodexCliUpdateInfo {
-        let resolved = match resolver::resolve(settings).await {
+    pub(super) async fn check(
+        &self,
+        resolution: Result<ResolvedCodex, String>,
+        force: bool,
+    ) -> CodexCliUpdateInfo {
+        let resolved = match resolution {
             Ok(resolved) => resolved,
             Err(_) => {
                 return CodexCliUpdateInfo {
                     path: None,
                     current_version: None,
                     latest_version: None,
-                    status: "unavailable".into(),
+                    status: CliUpdateStatus::Unavailable,
                     can_update: false,
                     method: None,
                     message: "请先配置可以运行的 Codex CLI，再检查更新。".into(),
@@ -101,7 +105,7 @@ impl CliUpdater {
         let current = parse_version(expected_version)?;
         let target = parse_version(&latest)?;
         if current >= target {
-            return Ok(resolver::inspect(settings).await);
+            return Ok(resolver::cli_info(Ok(resolved)));
         }
         let mut command = update_command(&resolved, &method).await?;
         std::fs::create_dir_all(update_cache)
@@ -144,7 +148,7 @@ fn update_info(
         path: Some(resolved.path.to_string_lossy().into_owned()),
         current_version: resolved.version.clone(),
         latest_version: None,
-        status: "checkFailed".into(),
+        status: CliUpdateStatus::CheckFailed,
         can_update: false,
         method: method.map(|method| method.label().into()),
         message: String::new(),
@@ -152,8 +156,7 @@ fn update_info(
     let latest = match latest {
         Ok(latest) => latest,
         Err(_) => {
-            info.message =
-                "暂时无法连接官方更新服务，可以稍后重新检查。日记功能仍可继续使用。".into();
+            info.message = "暂时连不上更新服务。请检查网络或代理后重试。".into();
             return info;
         }
     };
@@ -164,21 +167,27 @@ fn update_info(
         .and_then(|value| parse_version(value).ok());
     match (current, parse_version(&latest)) {
         (Some(current), Ok(target)) if current >= target => {
-            info.status = "upToDate".into();
-            info.message = "当前 CLI 已是最新稳定版或更新的版本。".into();
+            info.status = CliUpdateStatus::UpToDate;
+            info.message = if method.is_some() {
+                "有新版本时可在这里一键更新。手动更新后请点「重新检测」。".into()
+            } else if is_bundled(resolved) {
+                "内置 CLI 随 Codex 桌面客户端更新。更新后请点「重新检测」。".into()
+            } else {
+                "有新版本时请按原安装方式更新，再点「重新检测」。".into()
+            };
         }
         (Some(_), Ok(_)) => {
-            info.status = "available".into();
+            info.status = CliUpdateStatus::Available;
             info.can_update = method.is_some();
             info.message = if method.is_some() {
-                format!("发现 CLI 新版本 {latest}，建议更新后使用新模型。")
+                "一键更新会核对当前路径和版本，成功后自动重试待写日记。".into()
             } else {
                 unsupported_message(resolved)
             };
         }
         _ => {
-            info.status = "unknownVersion".into();
-            info.message = "无法比较当前 CLI 版本，请按原安装方式检查更新。".into();
+            info.status = CliUpdateStatus::UnknownVersion;
+            info.message = "请确认 CLI 路径，点击「重新检测」读取版本。".into();
         }
     }
     info
@@ -186,11 +195,9 @@ fn update_info(
 
 fn unsupported_message(resolved: &ResolvedCodex) -> String {
     if is_bundled(resolved) {
-        "发现 CLI 新版本，请更新 Codex 桌面客户端，或改用外部 CLI。内部 CLI 随桌面客户端更新。"
-            .into()
+        "请更新 Codex 桌面客户端，再回到这里点击「重新检测」。".into()
     } else {
-        "发现 CLI 新版本，但无法确认当前安装方式。请查看更新帮助，按原安装方式更新这一路径的 CLI。"
-            .into()
+        "请按原安装方式更新当前路径的 CLI，再点击「重新检测」。".into()
     }
 }
 
@@ -279,7 +286,7 @@ fn detect_method(resolved: &ResolvedCodex) -> Option<UpdateMethod> {
     None
 }
 
-fn is_bundled(resolved: &ResolvedCodex) -> bool {
+pub(super) fn is_bundled(resolved: &ResolvedCodex) -> bool {
     if resolved.source == CodexSource::DesktopBundled {
         return true;
     }
@@ -322,7 +329,7 @@ async fn update_command(
             )?;
             let output = run(&mut help, Duration::from_secs(5)).await?;
             if !output.status.success() {
-                return Err("这份 CLI 尚不支持自更新，请使用更新帮助中的官方安装方式更新。".into());
+                return Err("这份 CLI 尚不支持自更新，请按原安装方式手动更新。".into());
             }
             let mut command = resolver::build_program_command(&resolved.path, &["update".into()])?;
             command
@@ -476,30 +483,30 @@ mod tests {
     fn version_comparison_is_numeric_and_does_not_downgrade_prereleases() {
         assert_eq!(
             update_info(&cli("0.9.0"), None, Ok("0.10.0".into())).status,
-            "available"
+            CliUpdateStatus::Available
         );
         assert_eq!(
             update_info(&cli("0.160.1"), None, Ok("0.160.1".into())).status,
-            "upToDate"
+            CliUpdateStatus::UpToDate
         );
         assert_eq!(
             update_info(&cli("0.161.0-alpha.1"), None, Ok("0.160.1".into())).status,
-            "upToDate"
+            CliUpdateStatus::UpToDate
         );
         assert_eq!(
             update_info(&cli("0.160.1-alpha.1"), None, Ok("0.160.1".into())).status,
-            "available"
+            CliUpdateStatus::Available
         );
     }
 
     #[test]
     fn network_failure_and_unreadable_version_are_not_treated_as_outdated() {
         let offline = update_info(&cli("0.157.1"), None, Err("offline".into()));
-        assert_eq!(offline.status, "checkFailed");
+        assert_eq!(offline.status, CliUpdateStatus::CheckFailed);
         assert!(!offline.can_update);
         assert_eq!(
             update_info(&cli("unknown"), None, Ok("0.160.1".into())).status,
-            "unknownVersion"
+            CliUpdateStatus::UnknownVersion
         );
     }
 
@@ -607,6 +614,11 @@ mod tests {
             latest: Mutex::new(Some((Instant::now(), Ok("0.160.1".into())))),
         };
         assert_eq!(updater.latest_version(false).await.unwrap(), "0.160.1");
+        // An already inspected CLI need not be executable a second time.
+        let update = updater.check(Ok(cli("0.157.1")), false).await;
+        assert_eq!(update.status, CliUpdateStatus::Available);
+        assert_eq!(update.current_version.as_deref(), Some("0.157.1"));
+        assert_eq!(update.latest_version.as_deref(), Some("0.160.1"));
     }
 
     fn fake_standalone(root: &Path) -> PathBuf {

@@ -26,6 +26,7 @@ pub(super) fn resolve(
 ) -> Result<(String, Option<String>), String> {
     match request {
         SessionRequest::WindowOnly => (),
+        SessionRequest::Identify => return Ok((String::new(), identify().map(|s| s.token()))),
         SessionRequest::Detect => {
             if let Some(session) = identify() {
                 return Ok((String::new(), Some(session.token())));
@@ -259,6 +260,22 @@ mod tests {
             resolve(&SessionRequest::Detect, || None, window).unwrap(),
             ("窗口".into(), None)
         );
+    }
+
+    #[test]
+    fn arming_never_reads_window_text_or_rollout() {
+        let id = Uuid::new_v4();
+        let identify = || {
+            Some(Session {
+                id,
+                path: PathBuf::new(),
+            })
+        };
+        let skip_text = || panic!("arming must skip window content");
+        let unmatched = resolve(&SessionRequest::Identify, || None, skip_text).unwrap();
+        assert_eq!(unmatched, (String::new(), None));
+        let matched = resolve(&SessionRequest::Identify, identify, skip_text).unwrap();
+        assert_eq!(matched, (String::new(), Some(identify().unwrap().token())));
     }
 
     #[test]
