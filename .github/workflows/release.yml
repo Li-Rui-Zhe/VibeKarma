@@ -46,7 +46,7 @@ jobs:
           - platform: windows-latest
             label: Windows x64
             installers: src-tauri/target/release/bundle/nsis/*-setup.exe
-          - platform: macos-15
+          - platform: macos-26
             label: macOS Apple Silicon and Intel
             installers: installers/*.dmg
     runs-on: ${{ matrix.platform }}
@@ -117,7 +117,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-15
+          - platform: macos-26
             suffix: aarch64
           - platform: macos-15-intel
             suffix: x64
@@ -130,7 +130,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v8
         with:
-          name: installers-macos-15
+          name: installers-macos-26
           path: installers
       - name: Verify and launch the matching single-architecture DMG
         run: bash scripts/check-mac-dmg.sh "installers/VibeKarma_${GITHUB_REF_NAME#v}_${{ matrix.suffix }}.dmg"

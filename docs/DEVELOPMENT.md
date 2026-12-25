@@ -44,6 +44,10 @@ cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
+CI 默认使用 `macos-26` 验证 Apple Silicon。若队列拥堵，可在 Actions → CI → Run workflow 中选择 `macos-15` 补测。
+
+本地汇总时，先将本版的两份 DMG 和一份 EXE 放入空的 `installers/`，运行 `node scripts/installers.cjs > SHA256SUMS.txt`，再运行 `(cd installers && shasum -a 256 -c ../SHA256SUMS.txt)`。自动发布流程会从同一批安装包生成校验文件并核对上传内容。
+
 在对应系统运行与 Release 相同的打包脚本。脚本会将 Rust 编译路径中的用户主目录、项目目录和自定义 Cargo 目录映射为通用路径，并校验安装包名称和版本。
 
 ```bash
@@ -194,7 +198,7 @@ pnpm run tauri build --debug --bundles app --config '{"productName":"VibeKarma T
 4. 全部通过后上传三个安装包到唯一的草稿，核对 SHA-256。重跑时可以复用同名的 `untagged-*` 草稿。遇到重复草稿、额外附件或已发布的版本会停止。人工检查安装体验、真实聊天、辅助功能和版本说明。
 5. 确认正式发布时，在构建产物保留期（14 天）内更新 `.github/release-publish.json` 的 `version`、`commit`、`ciRunId`、`buildRunId` 和 `releaseId`。该文件推到 main 会触发正式发布，也可在 main 手动重跑 `Publish verified release`。发布请求保留上一次发布的值，准备新版本时无需改动。
 
-正式发布前会核对标签、提交、两次工作流的成功记录、草稿 ID 和三个附件的大小及 SHA-256。附件必须与指定打包运行的产物一致。标签之后只允许 README、docs 和 .github 变动。验证通过后将现有草稿关联到版本标签并转为正式版。
+正式发布前会核对标签、提交、两次工作流的成功记录、草稿 ID 和三个安装包和 SHA256SUMS.txt 的大小及 SHA-256。附件必须与指定打包运行的产物一致。标签之后只允许 README、docs 和 .github 变动。验证通过后将现有草稿关联到版本标签并转为正式版。
 
 当前 Mac 构建使用 Ad Hoc 临时签名，打包后用 `codesign --verify --strict --all-architectures` 检查 DMG 内的应用。此检查验证包的完整性。跨版本授权需要单独测试，临时签名的应用更新后可能需要重新授权。正式签名证书与认证信息使用发布平台的加密秘密存储。
 
