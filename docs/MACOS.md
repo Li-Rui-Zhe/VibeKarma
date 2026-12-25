@@ -6,16 +6,16 @@
 
 在苹果菜单的“关于本机”中查看芯片，再按下表选择。
 
-| 设备 | v0.5.0 安装包 |
+| 设备 | v0.5.1 安装包 |
 | --- | --- |
-| Apple Silicon，M 系列芯片 | `VibeKarma_0.5.0_aarch64.dmg` |
-| Intel Mac | `VibeKarma_0.5.0_x64.dmg` |
+| Apple Silicon，M 系列芯片 | `VibeKarma_0.5.1_aarch64.dmg` |
+| Intel Mac | `VibeKarma_0.5.1_x64.dmg` |
 
 打开 DMG，将 **VibeKarma.app** 拖入“应用程序”，然后从“应用程序”打开。更新前先退出正在运行的 VibeKarma，再替换应用。
 
 ## 首次打开
 
-v0.5.0 使用 Ad Hoc 临时签名，尚无 Developer ID 签名和公证。macOS 可能提示无法验证开发者。确认安装包来自本仓库后，按照 [Apple 官方说明](https://support.apple.com/zh-cn/102445)：先尝试打开应用，再到“系统设置 → 隐私与安全性”，找到对应提示并选择“仍要打开”。受管理的电脑可能需要联系管理员。
+v0.5.1 使用 Ad Hoc 临时签名，尚无 Developer ID 签名和公证。macOS 可能提示无法验证开发者。确认安装包来自本仓库后，按照 [Apple 官方说明](https://support.apple.com/zh-cn/102445)：先尝试打开应用，再到“系统设置 → 隐私与安全性”，找到对应提示并选择“仍要打开”。受管理的电脑可能需要联系管理员。
 
 如果提示应用已损坏或包含恶意内容，请重新下载官方安装包并通过 Issue 提供具体提示。这里提供的步骤不要求关闭 Gatekeeper、关闭 SIP 或修改系统文件。
 

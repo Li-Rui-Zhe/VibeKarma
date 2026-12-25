@@ -6,14 +6,14 @@
 
 ## 下载安装
 
-| 设备 | 下载 v0.5.0 | 安装方法 |
+| 设备 | 下载 v0.5.1 | 安装方法 |
 | --- | --- | --- |
-| macOS | [M 系列 DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.0/VibeKarma_0.5.0_aarch64.dmg) · [Intel DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.0/VibeKarma_0.5.0_x64.dmg) | 打开 DMG，将 VibeKarma 拖入「应用程序」 |
-| Windows 10 / 11 · x64 | [Windows EXE](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.0/VibeKarma_0.5.0_x64-setup.exe) | 运行 EXE，按向导安装 |
+| macOS | [M 系列 DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.1/VibeKarma_0.5.1_aarch64.dmg) · [Intel DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.1/VibeKarma_0.5.1_x64.dmg) | 打开 DMG，将 VibeKarma 拖入「应用程序」 |
+| Windows 10 / 11 · x64 | [Windows EXE](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.1/VibeKarma_0.5.1_x64-setup.exe) | 运行 EXE，按向导安装 |
 
 升级前请先退出旧版。Windows 安装包未签名，Mac 版采用临时签名，尚未公证。
 
-[Mac 安装与授权指南](docs/MACOS.md) · [v0.5.0 更新说明](docs/releases/v0.5.0.md) · [所有版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases)
+[Mac 安装与授权指南](docs/MACOS.md) · [v0.5.1 更新说明](docs/releases/v0.5.1.md) · [SHA256SUMS.txt](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.1/SHA256SUMS.txt) · [所有版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases)
 
 ## 第一次使用
 
