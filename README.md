@@ -91,4 +91,4 @@ Mac 需要辅助功能权限。点「去设置 → 打开辅助功能设置」�
 
 [开发指南](docs/DEVELOPMENT.md) · [数据与隐私](SECURITY.md) · [日记写作规则](docs/DIARY_PROMPT.md) · [演示素材与示例数据](docs/media/README.md) · [反馈问题](https://github.com/Li-Rui-Zhe/VibeKarma/issues/new?template=bug_report.yml)
 
-[Apache License 2.0](LICENSE) · Copyright 2026 LiRuiZhe · [NOTICE](NOTICE) · [字体许可](src/assets/fonts/)
+[Apache License 2.0](LICENSE) · [NOTICE](NOTICE) · [字体许可](src/assets/fonts/)
