@@ -1,5 +1,7 @@
 <p align="center">
-  <img src="docs/media/hero.png" alt="VibeKarma 控制台，反馈框里写着「快点干活！」" width="100%" />
+  <a href="docs/media/hero.png">
+    <img src="https://cdn.jsdelivr.net/gh/Li-Rui-Zhe/VibeKarma@f7eeb5b519dd6c0e574d2a01d860ee52d29a4882/docs/media/hero.png" alt="VibeKarma 控制台，反馈框里写着「快点干活！」" width="100%" />
+  </a>
 </p>
 
 **VibeKarma 是 Codex 的桌面伴侣。** 你在任务窗口上甩一鞭、画个饼，Codex 把这次经历写进自己的反省日记。
@@ -21,15 +23,19 @@
 
 <table>
   <tr>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <strong>鞭策一下</strong>
-      <p>挥动鼠标甩鞭，点左键结束。</p>
-      <img src="docs/media/whip.gif" alt="填写「快点干活」，连续抽八鞭后点左键放手" width="100%" />
+      <p>挥动鼠标甩鞭，左键结束。</p>
+      <a href="docs/media/whip.gif">
+        <img src="https://cdn.jsdelivr.net/gh/Li-Rui-Zhe/VibeKarma@f7eeb5b519dd6c0e574d2a01d860ee52d29a4882/docs/media/whip.gif" alt="填写「快点干活」，连续抽八鞭后点左键放手" width="390" />
+      </a>
     </td>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <strong>奖励一下</strong>
-      <p>按住左键画个圈，松手就出饼。</p>
-      <img src="docs/media/reward.gif" alt="填写「干的不错，兄弟」，按住左键画圈，松手后出现一张饼" width="100%" />
+      <p>按住左键画圈，松手出饼。</p>
+      <a href="docs/media/reward.gif">
+        <img src="https://cdn.jsdelivr.net/gh/Li-Rui-Zhe/VibeKarma@f7eeb5b519dd6c0e574d2a01d860ee52d29a4882/docs/media/reward.gif" alt="填写「干的不错，兄弟」，按住左键画圈，松手后出现一张饼" width="390" />
+      </a>
     </td>
   </tr>
 </table>
@@ -43,7 +49,9 @@
 点 **反省日记**，可以按「挨打」或「奖励」筛选。点页脚的「翻到那天」，就能读到它提起的那篇旧日记。
 
 <p align="center">
-  <img src="docs/media/diary.gif" alt="从「快点干活」到「干的不错，兄弟」，翻看同一个任务的两篇示例日记" width="900" />
+  <a href="docs/media/diary.gif">
+    <img src="https://cdn.jsdelivr.net/gh/Li-Rui-Zhe/VibeKarma@f7eeb5b519dd6c0e574d2a01d860ee52d29a4882/docs/media/diary.gif" alt="从「快点干活」到「干的不错，兄弟」，翻看同一个任务的两篇示例日记" width="900" />
+  </a>
 </p>
 
 ## 写日记时会读取什么？
@@ -65,7 +73,9 @@
 
 Mac 需要辅助功能权限。点「去设置 → 打开辅助功能设置」，允许 VibeKarma 后切回应用即可重新检测。
 
-<img src="docs/media/mac-chat-permission.gif" alt="Mac 辅助功能授权与聊天读取范围切换演示" width="580" />
+<a href="docs/media/mac-chat-permission.gif">
+  <img src="https://cdn.jsdelivr.net/gh/Li-Rui-Zhe/VibeKarma@f7eeb5b519dd6c0e574d2a01d860ee52d29a4882/docs/media/mac-chat-permission.gif" alt="Mac 辅助功能授权与聊天读取范围切换演示" width="580" />
+</a>
 
 </details>
 
@@ -83,7 +93,9 @@ Mac 需要辅助功能权限。点「去设置 → 打开辅助功能设置」�
 
 看到「一键更新」时可以直接升级，成功后会自动重试待写日记。其他情况可展开「更新帮助」，或在报错弹窗里点「复制解决提示」，修复后点「重试日记」。
 
-<img src="docs/media/cli-update.gif" alt="查看 CLI 版本、展开更新帮助并一键更新" width="580" />
+<a href="docs/media/cli-update.gif">
+  <img src="https://cdn.jsdelivr.net/gh/Li-Rui-Zhe/VibeKarma@f7eeb5b519dd6c0e574d2a01d860ee52d29a4882/docs/media/cli-update.gif" alt="查看 CLI 版本、展开更新帮助并一键更新" width="580" />
+</a>
 
 </details>
 

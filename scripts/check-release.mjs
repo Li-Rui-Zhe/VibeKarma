@@ -24,7 +24,8 @@ assert(notes.includes(`VibeKarma ${tag}`), `Release notes must identify ${tag}`)
 for (const name of Object.values(installers.names)) {
   assert(notes.includes(name), `Release notes must list ${name}`);
 }
-for (const [, file] of read("README.md").matchAll(/src="(docs\/media\/[^"]+)"/g)) {
+const readmeImages = /src="(?:https:\/\/[^"]+\/)?(docs\/media\/[^"]+)"/g;
+for (const [, file] of read("README.md").matchAll(readmeImages)) {
   const media = readFileSync(path.join(root, file));
   assert(media.length, `Missing README asset: ${file}`);
   if (file.endsWith(".gif")) assert.match(media.toString("ascii", 0, 6), /^GIF8[79]a$/, file);
