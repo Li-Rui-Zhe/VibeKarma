@@ -14,24 +14,20 @@ const macTargets = { aarch64: "aarch64-apple-darwin", x64: "x86_64-apple-darwin"
 
 function testedInstallers() {
   assert.deepEqual(readdirSync("installers").sort(), Object.values(names).sort(), "Unexpected release files");
-  const packages = Object.values(names).map((name) => {
+  return Object.values(names).map((name) => {
     const file = join("installers", name);
     const data = readFileSync(file);
     assert(data.length, `Empty installer: ${name}`);
     const digest = "sha256:" + createHash("sha256").update(data).digest("hex");
     return { name, data, digest };
   });
-  const data = Buffer.from(packages.map(({ digest, name }) =>
-    `${digest.slice(7)}  ${name}\n`).join(""));
-  return [...packages, {
-    name: "SHA256SUMS.txt", data,
-    digest: "sha256:" + createHash("sha256").update(data).digest("hex"),
-  }];
 }
 
+// Local verification only. Release workflows consume testedInstallers() directly.
 if (require.main === module) {
-  const sums = testedInstallers().at(-1);
-  process.stdout.write(sums.data);
+  for (const { digest, name } of testedInstallers()) {
+    process.stdout.write(`${digest.slice(7)}  ${name}\n`);
+  }
 }
 
 module.exports = { names, macTargets, testedInstallers };
