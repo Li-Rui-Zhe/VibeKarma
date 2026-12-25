@@ -2,7 +2,7 @@
 name = "vibekarma"
 version = "0.5.0"
 description = "A warm, feedback-driven desktop client for Codex"
-authors = ["LiRuiZhe"]
+authors = ["Li-Rui-Zhe"]
 edition = "2021"
 license = "Apache-2.0"
 
