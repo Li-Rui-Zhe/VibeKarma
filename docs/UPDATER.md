@@ -12,6 +12,10 @@ v0.6.1 及更高版本可在「设置 → 关于」查看版本和更新说明�
 
 `updater` 是长期复用的预发布，始终保持 Pre-release，不能设为 Latest。更新包文件名带版本号。旧包保留以便已开始的下载完成，清单只指向当前版本。
 
+### 应用内更新说明
+
+在 `docs/releases/vX.Y.Z.md` 的一级标题和「## 下载」之间写更新内容。发布脚本会保留段落、列表和链接文字，去掉加粗标记、链接地址等 Markdown 格式。安装包链接和仅适用于 GitHub 页面的提示请放在「## 下载」下方。
+
 ### 发布步骤
 
 1. 在签名 Mac 上检出对应发布提交，运行 `pnpm install --frozen-lockfile` 和 `node scripts/check-release.mjs`。把发布流程测试过的三个原始安装包放入项目根目录的 `installers/`。

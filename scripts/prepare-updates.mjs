@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { repo, stableRelease, writeManifest } from "./update-channel.mjs";
+import { updateNotes } from "./update-notes.mjs";
 import installers from "./installers.cjs";
 
 assert.equal(process.platform, "darwin", "Prepare updates on a Mac");
@@ -66,8 +67,7 @@ try {
     writeFileSync(join(out, installers.names.nsis), files.find(f => f.name === installers.names.nsis).data);
     sign("windows-x86_64", installers.names.nsis);
   }
-  const notes = read("docs/releases/v" + version + ".md").split("## 下载")[0].split("\n").slice(1).join("\n").trim();
-  assert(notes.length > 0 && notes.length <= 4000);
+  const notes = updateNotes(read("docs/releases/v" + version + ".md"));
   writeManifest(out, version, notes, platforms);
   const env = { ...process.env, VK_STAGE: out };
   delete env.VK_SMOKE_KEY;
