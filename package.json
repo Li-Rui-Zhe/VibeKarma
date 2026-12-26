@@ -1,7 +1,7 @@
 {
   "name": "vibekarma",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "author": "Li-Rui-Zhe",
   "license": "Apache-2.0",
   "type": "module",
@@ -13,6 +13,7 @@
     "tauri": "tauri",
     "bundle": "node scripts/build-installers.mjs",
     "updates:prepare": "node scripts/prepare-updates.mjs",
+    "updates:publish": "node scripts/publish-updates.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

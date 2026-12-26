@@ -1,6 +1,6 @@
 [package]
 name = "vibekarma"
-version = "0.6.0"
+version = "0.6.1"
 description = "A warm, feedback-driven desktop client for Codex"
 authors = ["Li-Rui-Zhe"]
 edition = "2021"

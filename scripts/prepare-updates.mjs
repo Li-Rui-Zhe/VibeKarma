@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { repo, stableRelease, writeManifests } from "./update-channel.mjs";
 import installers from "./installers.cjs";
 
 assert.equal(process.platform, "darwin", "Prepare updates on a Mac");
@@ -11,8 +12,7 @@ assert(smoke || !process.argv[2], "Use --smoke or no arguments");
 const read = file => readFileSync(file, "utf8").trim();
 const { version } = JSON.parse(read("package.json"));
 assert.match(version, /^\d+\.\d+\.\d+$/);
-const repo = "Li-Rui-Zhe/VibeKarma";
-const tag = "updater-v" + version;
+const tag = "updater-" + version;
 const root = resolve(".cache/updates");
 mkdirSync(root, { recursive: true });
 const out = mkdtempSync(join(root, (smoke ? "test-" : "") + tag + "-"));
@@ -25,7 +25,7 @@ function sign(target, name) {
   const path = join(out, name);
   cli("sign", "-f", key, "--app-version", version, path);
   platforms[target] = {
-    url: "https://github.com/" + repo + "/releases/download/" + tag + "/" + name,
+    name,
     signature: read(path + ".sig"),
   };
   rmSync(path + ".sig");
@@ -48,7 +48,7 @@ try {
     const response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=30",
       { headers, signal: AbortSignal.timeout(20000) });
     assert(response.ok, "Cannot verify GitHub release: " + response.status);
-    const release = (await response.json()).find(r => r.tag_name === "v" + version && !r.prerelease);
+    const release = stableRelease(await response.json(), version);
     assert(release, "Missing release. Drafts need GH_TOKEN with read access.");
     for (const file of files) {
       assert.equal(release.assets.find(a => a.name === file.name)?.digest, file.digest, file.name);
@@ -67,7 +67,7 @@ try {
   }
   const notes = read("docs/releases/v" + version + ".md").split("## 下载")[0].split("\n").slice(1).join("\n").trim();
   assert(notes.length > 0 && notes.length <= 4000);
-  writeFileSync(join(out, "latest.json"), JSON.stringify({ version, notes, platforms }, null, 2));
+  writeManifests(out, version, notes, platforms, smoke);
   const env = { ...process.env, VK_STAGE: out };
   delete env.VK_SMOKE_KEY;
   if (smoke) env.VK_SMOKE_KEY = key + ".pub";

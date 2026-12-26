@@ -7,7 +7,7 @@ use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 use crate::{models::AppUpdateInfo, CodexState};
 
-const RELEASES: &str = "https://github.com/Li-Rui-Zhe/VibeKarma/releases/download";
+const CHANNEL: &str = "https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/updater";
 const LATEST: &str = "https://api.github.com/repos/Li-Rui-Zhe/VibeKarma/releases/latest";
 const NETWORK: &str = "无法连接 GitHub，请检查网络后重试。";
 const INVALID: &str = "更新信息与正式版不匹配，请稍后重新检查。";
@@ -28,10 +28,6 @@ fn newer(release: Release, current: &Version) -> Result<Option<Version>, String>
     Ok((next > *current).then_some(next))
 }
 
-fn directory(version: &Version) -> String {
-    format!("{RELEASES}/updater-v{version}")
-}
-
 fn asset(version: &Version, os: &str, arch: &str) -> Result<String, String> {
     let suffix = match (os, arch) {
         ("macos", "aarch64") => "aarch64.app.tar.gz",
@@ -39,10 +35,7 @@ fn asset(version: &Version, os: &str, arch: &str) -> Result<String, String> {
         ("windows", "x86_64") => "x64-setup.exe",
         _ => return Err("当前平台暂不支持应用内更新。".into()),
     };
-    Ok(format!(
-        "{}/VibeKarma_{version}_{suffix}",
-        directory(version)
-    ))
+    Ok(format!("{CHANNEL}/VibeKarma_{version}_{suffix}"))
 }
 
 async fn available(app: &AppHandle, window: &WebviewWindow) -> Result<Option<Update>, String> {
@@ -67,7 +60,7 @@ async fn available(app: &AppHandle, window: &WebviewWindow) -> Result<Option<Upd
         return Ok(None);
     };
     let expected = asset(&version, std::env::consts::OS, std::env::consts::ARCH)?;
-    let endpoint = format!("{}/latest.json", directory(&version));
+    let endpoint = format!("{CHANNEL}/update.json");
     let update = app
         .updater_builder()
         .timeout(timeout)
@@ -204,7 +197,7 @@ mod tests {
         ] {
             assert_eq!(
                 asset(&v, os, arch).unwrap(),
-                format!("{RELEASES}/updater-v1.2.3/VibeKarma_1.2.3_{name}")
+                format!("https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/updater/VibeKarma_1.2.3_{name}")
             );
         }
         assert!(asset(&v, "windows", "aarch64").is_err());
@@ -221,7 +214,7 @@ fn verify_staged_packages() {
 
     let dir = PathBuf::from(std::env::var_os("VK_STAGE").unwrap());
     let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(dir.join("latest.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(dir.join("update.json")).unwrap()).unwrap();
     let config: serde_json::Value =
         serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
     let v = Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
@@ -268,9 +261,7 @@ fn verify_staged_packages() {
         };
         let updater = builder
             .executable_path(&exe)
-            .endpoints(vec![format!("{}/latest.json", directory(&v))
-                .parse()
-                .unwrap()])
+            .endpoints(vec![format!("{CHANNEL}/update.json").parse().unwrap()])
             .unwrap()
             .build()
             .unwrap();
@@ -279,6 +270,21 @@ fn verify_staged_packages() {
         assert_eq!(update.download_url.as_str(), url);
         let mut bytes = fs::read(dir.join(url.rsplit('/').next().unwrap())).unwrap();
         update.verify(&bytes).unwrap();
+        // v0.6.0 requires the target version in both the tag and filename.
+        if smoke.is_none() {
+            let legacy: serde_json::Value =
+                serde_json::from_slice(&fs::read(dir.join("latest.json")).unwrap()).unwrap();
+            assert_eq!(legacy["version"], manifest["version"]);
+            let bridge = updater.restore_update(legacy).unwrap().unwrap();
+            let name = url.rsplit('/').next().unwrap();
+            assert_eq!(
+                bridge.download_url.as_str(),
+                format!(
+                    "https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/updater-v{v}/{name}"
+                )
+            );
+            bridge.verify(&bytes).unwrap();
+        }
         let mut wrong = manifest.clone();
         wrong["version"] = serde_json::json!("99.0.0");
         assert!(updater

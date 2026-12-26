@@ -6,18 +6,30 @@
 
 ## 发布维护
 
-正式版使用 `vX.Y.Z`，下载页仍放两份 DMG 和一份 NSIS EXE。应用查询 GitHub 最新正式版，只有发现更高版本时才会请求同仓库 `updater-vX.Y.Z` 预发布里的 `latest.json`。预发布也会出现在所有版本列表中。请勿将它标记为 Latest。
+正式版 `vX.Y.Z` 只放两份 DMG 和一份 NSIS EXE。新版客户端先查询 GitHub Latest，发现更高的正式版后才读取固定清单 `https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/updater/update.json`。清单版本必须与 Latest 一致，下载地址必须匹配当前平台、版本和固定标签。安装前还会验证包签名和签名中的版本。
+
+`updater` 是长期复用的预发布，始终保持 Pre-release，不能设为 Latest。更新包文件名带版本号。旧包保留以便已开始的下载完成，清单只指向当前版本。
+
+### 从 v0.6.0 过渡
+
+v0.6.0 会请求 `updater-v目标版本/latest.json`，并要求下载地址也包含该标签。准备下一版时，脚本检测到 Latest 仍是 v0.6.0，会先创建一个兼容预发布，上传相同的三个签名包及旧格式清单，再维护固定入口。保留 `updater-v0.6.0` 本身无法提供下一版升级。
+
+之后默认只更新固定入口。若仍要支持跳过过渡版的 v0.6.0 用户，在预演和发布命令中都加 `--bridge`。这会为该目标版本额外创建一个兼容预发布。未提供兼容入口时，这些用户需从正式版下载覆盖安装。
+
+### 发布步骤
 
 1. 在签名 Mac 上检出对应发布提交，运行 `pnpm install --frozen-lockfile` 和 `node scripts/check-release.mjs`。把发布流程测试过的三个原始安装包放入项目根目录的 `installers/`。
 2. 签名私钥位于 `~/.tauri/vibekarma/updater.key`。首次发布前做好加密备份，严格限制访问。配置文件只存公钥。若更换密钥，需要在仍持有旧私钥时先发布过渡版本。私钥遗失时旧客户端需要手动覆盖升级。
 3. 运行 `pnpm updates:prepare`。核对未公开草稿需要通过环境变量 `GH_TOKEN` 提供仓库读取权限。脚本比对正式版资产摘要、检查两个 DMG、签名并验证三个更新包，使用临时目录试装 Mac 包。仅使用最后输出的验证成功目录。该命令不会发布。
-4. 在 GitHub 新建预发布，标签 `updater-vX.Y.Z` 指向正式版相同提交。上传验证目录中的两份 `.app.tar.gz`、一份 EXE 和 `latest.json`。签名已写入清单。先公开预发布，再将正式版草稿发布为 Latest。若使用 GitHub CLI，可用以下命令创建预发布。
+4. 保持正式版为草稿，在签名 Mac 上使用已登录并有仓库发布权限的 GitHub CLI，先预演，再发布更新资源。将 `VERIFIED_DIR` 设为上一步输出的目录。脚本校验发布提交、草稿和签名，核对上传包的 SHA-256，最后替换清单。不要将整个目录上传到同一个标签。
 
 ```sh
-gh release create "updater-v$VERSION" "$VERIFIED_DIR"/* --repo Li-Rui-Zhe/VibeKarma --target "$COMMIT_SHA" --prerelease --latest=false --title "VibeKarma $VERSION 应用内更新" --notes "应用内更新专用。手动安装请下载正式版。"
+pnpm updates:publish "$VERIFIED_DIR"
+pnpm updates:publish "$VERIFIED_DIR" --publish
 ```
 
-5. 使用已安装的上一版分别检查 macOS Apple 芯片、Intel 和 Windows x64，确认重启、版本号、历史日记及设置。v0.6.0 是首个带更新入口的版本，首次跨版本在线验证需要后续版本。
+5. 两个命令成功后，立即通过原有正式版发布流程将草稿设为 Latest。清单与 Latest 切换之间，旧客户端可能暂时提示版本不匹配，请稍后重新检查。若正式版发布取消，应恢复固定入口上一份已验证的清单。
+6. 在 Apple 芯片、Intel Mac 和 Windows x64 上分别从上一版检查更新，确认重启、版本号、历史日记及设置。首次过渡时也要检查 v0.6.0。
 
 ## 本机验证
 
