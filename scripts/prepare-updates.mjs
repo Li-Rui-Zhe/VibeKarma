@@ -32,8 +32,9 @@ function sign(target, name) {
 }
 function archive(dir, arch) {
   const name = installers.names[arch].replace(".dmg", ".app.tar.gz");
-  execFileSync("/usr/bin/tar", ["--no-xattrs", "-czf", join(out, name), "-C", dir, "VibeKarma.app"],
+  execFileSync("/usr/bin/tar", ["--no-xattrs", "--numeric-owner", "-czf", join(out, name), "-C", dir, "VibeKarma.app"],
     { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+  execFileSync("/usr/bin/python3", ["scripts/check-mac-archive.py", join(out, name)]);
   sign(arch === "aarch64" ? "darwin-aarch64" : "darwin-x86_64", name);
 }
 

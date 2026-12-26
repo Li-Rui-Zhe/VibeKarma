@@ -22,6 +22,8 @@ const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).tri
 assert.equal(api("commits/v" + version).sha, sha, "Check out the release tag");
 const payloads = ["aarch64.app.tar.gz", "x64.app.tar.gz", "x64-setup.exe"]
   .map(suffix => `VibeKarma_${version}_${suffix}`);
+const archives = payloads.filter(name => name.endsWith(".app.tar.gz"));
+execFileSync("/usr/bin/python3", ["scripts/check-mac-archive.py", ...archives.map(name => join(stage, name))]);
 const digest = name => "sha256:" + createHash("sha256").update(readFileSync(join(stage, name))).digest("hex");
 assert.equal(draft.assets.find(a => a.name === payloads[2])?.digest, digest(payloads[2]));
 const env = { ...process.env, VK_STAGE: stage };
