@@ -1,6 +1,8 @@
 name: Release
 
 on:
+  # Manual runs only verify the pinned Mac packages for the current release.
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -15,40 +17,91 @@ concurrency:
 
 jobs:
   prepare:
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      local_mac: ${{ steps.version.outputs.local_mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node scripts/check-release.mjs
+      - id: version
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if test -f ".github/mac-packages/$tag.sha256"; then
+            echo "local_mac=true" >> "$GITHUB_OUTPUT"
+          elif test "$GITHUB_EVENT_NAME" = workflow_dispatch; then
+            echo "Manual verification requires a pinned Mac package manifest"; exit 1
+          fi
+          git diff --exit-code "$tag" HEAD -- src src-tauri scripts package.json pnpm-lock.yaml .github/mac-packages
       - name: Require successful CI on the tagged commit
         uses: actions/github-script@v9
         with:
           script: |
             const { execFileSync } = require('node:child_process');
-            const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+            const tag = 'v' + require('./package.json').version;
+            const sha = execFileSync('git', ['rev-parse', tag + '^{}'], { encoding: 'utf8' }).trim();
             const { owner, repo } = context.repo;
             const runs = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: 'ci.yml', head_sha: sha, event: 'push', per_page: 100 });
             const verified = runs.data.workflow_runs.some(run => run.head_sha === sha && run.head_branch === 'main' && run.conclusion === 'success');
             if (!verified) throw new Error('The tagged commit must first pass CI on main. No installer build has been started.');
             const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
-            if (releases.some(item => item.tag_name === process.env.GITHUB_REF_NAME && !item.draft)) throw new Error('Already published.');
+            if (releases.some(item => item.tag_name === tag && !item.draft)) throw new Error('Already published.');
+
+  stage-signed-mac:
+    needs: prepare
+    if: needs.prepare.outputs.local_mac == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # GitHub only exposes unpublished releases to users with push access.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - name: Fetch draft assets by ID and verify both pinned digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          release=$(gh api "$repo/releases?per_page=100" | jq -er --arg tag "$TAG" '.[] | select(.draft and .tag_name == $tag) | .id')
+          [[ "$release" =~ ^[0-9]+$ ]]
+          assets=$(gh api "$repo/releases/$release/assets")
+          mkdir installers
+          for arch in aarch64 x64; do
+            name="VibeKarma_${TAG#v}_$arch.dmg"
+            id=$(jq -er --arg name "$name" '.[] | select(.name == $name and .state == "uploaded") | .id' <<<"$assets")
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api "$repo/releases/assets/$id" -H 'Accept: application/octet-stream' > "installers/$name"
+            grep -Eq "^[a-f0-9]{64}  $name$" ".github/mac-packages/$TAG.sha256"
+          done
+          (cd installers && sha256sum --strict -c "../.github/mac-packages/$TAG.sha256")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-macos-15
+          path: installers/*.dmg
+          if-no-files-found: error
+          retention-days: 14
 
   build:
-    name: ${{ matrix.label }}
+    if: github.event_name == 'push'
+    name: ${{ matrix.platform == 'windows-latest' && 'Windows x64' || 'macOS Apple Silicon and Intel' }}
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: windows-latest
-            label: Windows x64
-            installers: src-tauri/target/release/bundle/nsis/*-setup.exe
-          - platform: macos-15
-            label: macOS Apple Silicon and Intel
-            installers: installers/*.dmg
+        platform: ${{ fromJSON(needs.prepare.outputs.local_mac == 'true' && '["windows-latest"]' || '["windows-latest","macos-15"]') }}
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 165
     steps:
@@ -72,22 +125,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-release.mjs
 
-      - name: Check for locally signed DMGs pinned to this release
-        id: local_mac
-        if: runner.os == 'macOS'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          manifest=".github/mac-packages/$GITHUB_REF_NAME.sha256"
-          if test -f "$manifest"; then
-            mkdir installers
-            gh release download "$GITHUB_REF_NAME" --pattern '*.dmg' --dir installers
-            (cd installers && shasum -a 256 -c "../$manifest")
-            echo "verified=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Configure temporary Developer ID and notary keychain
-        if: runner.os == 'macOS' && steps.local_mac.outputs.verified != 'true'
+        if: runner.os == 'macOS'
         env:
           P12: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
@@ -115,14 +154,13 @@ jobs:
           xcrun notarytool store-credentials VibeKarma --keychain "$keychain" --apple-id "$ACCOUNT" --password "$APP_PASSWORD" --team-id "$TEAM"
           echo "APPLE_TEAM_ID=$TEAM" >> "$GITHUB_ENV"
       - name: Build and verify installer names and versions
-        if: steps.local_mac.outputs.verified != 'true'
         run: pnpm run bundle
       - name: Remove temporary signing keychain
-        if: always() && runner.os == 'macOS' && steps.local_mac.outputs.verified != 'true'
+        if: always() && runner.os == 'macOS'
         run: |
           if test -f "$RUNNER_TEMP/vk.keychain-db"; then security delete-keychain "$RUNNER_TEMP/vk.keychain-db"; fi
       - name: Stage both Mac installers without target subdirectories
-        if: runner.os == 'macOS' && steps.local_mac.outputs.verified != 'true'
+        if: runner.os == 'macOS'
         run: |
           mkdir installers
           cp src-tauri/target/{aarch64,x86_64}-apple-darwin/release/bundle/dmg/*.dmg installers/
@@ -143,7 +181,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.platform }}
-          path: ${{ matrix.installers }}
+          path: ${{ runner.os == 'Windows' && 'src-tauri/target/release/bundle/nsis/*-setup.exe' || 'installers/*.dmg' }}
           if-no-files-found: error
           overwrite: true
           retention-days: 14
@@ -159,7 +197,11 @@ jobs:
           retention-days: 7
 
   verify-mac-dmg:
-    needs: build
+    needs: [prepare, stage-signed-mac, build]
+    if: >-
+      always() && !cancelled() && needs.prepare.result == 'success' &&
+      (needs.stage-signed-mac.result == 'success' || needs.prepare.outputs.local_mac != 'true') &&
+      (needs.build.result == 'success' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -180,7 +222,9 @@ jobs:
           name: installers-macos-15
           path: installers
       - name: Verify and launch the matching single-architecture DMG
-        run: bash scripts/check-mac-dmg.sh "installers/VibeKarma_${GITHUB_REF_NAME#v}_${{ matrix.suffix }}.dmg"
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: bash scripts/check-mac-dmg.sh "installers/VibeKarma_${TAG#v}_${{ matrix.suffix }}.dmg"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -192,6 +236,7 @@ jobs:
           retention-days: 7
 
   draft:
+    if: always() && !cancelled() && github.event_name == 'push' && needs.verify-mac-dmg.result == 'success'
     needs: verify-mac-dmg
     runs-on: ubuntu-latest
     permissions:
