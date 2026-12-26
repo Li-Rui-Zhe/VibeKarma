@@ -270,21 +270,6 @@ fn verify_staged_packages() {
         assert_eq!(update.download_url.as_str(), url);
         let mut bytes = fs::read(dir.join(url.rsplit('/').next().unwrap())).unwrap();
         update.verify(&bytes).unwrap();
-        // v0.6.0 requires the target version in both the tag and filename.
-        if smoke.is_none() {
-            let legacy: serde_json::Value =
-                serde_json::from_slice(&fs::read(dir.join("latest.json")).unwrap()).unwrap();
-            assert_eq!(legacy["version"], manifest["version"]);
-            let bridge = updater.restore_update(legacy).unwrap().unwrap();
-            let name = url.rsplit('/').next().unwrap();
-            assert_eq!(
-                bridge.download_url.as_str(),
-                format!(
-                    "https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/updater-v{v}/{name}"
-                )
-            );
-            bridge.verify(&bytes).unwrap();
-        }
         let mut wrong = manifest.clone();
         wrong["version"] = serde_json::json!("99.0.0");
         assert!(updater

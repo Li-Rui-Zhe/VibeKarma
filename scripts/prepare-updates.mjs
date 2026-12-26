@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { repo, stableRelease, writeManifests } from "./update-channel.mjs";
+import { repo, stableRelease, writeManifest } from "./update-channel.mjs";
 import installers from "./installers.cjs";
 
 assert.equal(process.platform, "darwin", "Prepare updates on a Mac");
@@ -67,7 +67,7 @@ try {
   }
   const notes = read("docs/releases/v" + version + ".md").split("## 下载")[0].split("\n").slice(1).join("\n").trim();
   assert(notes.length > 0 && notes.length <= 4000);
-  writeManifests(out, version, notes, platforms, smoke);
+  writeManifest(out, version, notes, platforms);
   const env = { ...process.env, VK_STAGE: out };
   delete env.VK_SMOKE_KEY;
   if (smoke) env.VK_SMOKE_KEY = key + ".pub";

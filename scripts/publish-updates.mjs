@@ -3,18 +3,18 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { channels, repo, stableRelease } from "./update-channel.mjs";
+import { assertNewer, manifest, tag, repo, stableRelease } from "./update-channel.mjs";
 
 const [dir, ...flags] = process.argv.slice(2);
-assert(dir && !dir.startsWith("-") && flags.every(f => ["--publish", "--bridge"].includes(f)),
-  "Usage: pnpm updates:publish <verified-directory> [--bridge] [--publish]");
+assert(dir && !dir.startsWith("-") && flags.every(f => f === "--publish"),
+  "Usage: pnpm updates:publish <verified-directory> [--publish]");
 assert.equal(process.platform, "darwin");
 const stage = resolve(dir);
 const { version } = JSON.parse(readFileSync("package.json"));
 const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }).trim();
 const api = path => JSON.parse(gh("api", "repos/" + repo + "/" + path));
 const latest = api("releases/latest").tag_name;
-const plan = channels(version, latest, flags.includes("--bridge"));
+assertNewer(version, latest);
 const releases = JSON.parse(gh("api", "--paginate", "--slurp", "repos/" + repo + "/releases?per_page=100")).flat();
 const draft = stableRelease(releases, version);
 assert(draft?.draft && !draft.prerelease, "Expected a verified stable draft before promotion");
@@ -28,21 +28,22 @@ const env = { ...process.env, VK_STAGE: stage };
 delete env.VK_SMOKE_KEY;
 execFileSync("cargo", ["test", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
   "--lib", "verify_staged_packages", "--", "--ignored"], { env, stdio: "inherit" });
-for (const { tag, manifest } of plan) {
-  const existing = releases.find(r => r.tag_name === tag);
-  if (existing) assert(existing.prerelease && !existing.draft, "Unexpected channel state: " + tag);
-  const missing = [];
-  for (const name of payloads) {
-    const asset = existing?.assets.find(a => a.name === name);
-    if (asset) assert.equal(asset.digest, digest(name), "Refusing to overwrite " + name);
-    else missing.push(join(stage, name));
-  }
-  console.log(`${tag}: ${missing.length} new packages, then ${manifest}`);
-  if (!flags.includes("--publish")) continue;
+const existing = releases.find(r => r.tag_name === tag);
+if (existing) assert(existing.prerelease && !existing.draft, "Unexpected channel state: " + tag);
+const missing = [];
+for (const name of payloads) {
+  const asset = existing?.assets.find(a => a.name === name);
+  if (asset) assert.equal(asset.digest, digest(name), "Refusing to overwrite " + name);
+  else missing.push(join(stage, name));
+}
+console.log(`${tag}: ${missing.length} new packages, then ${manifest}`);
+if (!flags.includes("--publish")) {
+  console.log("Dry run only. No changes to GitHub.");
+} else {
   assert.equal(api("releases/latest").tag_name, latest, "Latest changed during staging");
   if (!existing) {
     gh("release", "create", tag, "--repo", repo, "--target", sha, "--prerelease", "--latest=false",
-      "--title", tag === "updater" ? "VibeKarma · Auto-update" : "VibeKarma · v0.6.0 升级兼容",
+      "--title", "VibeKarma · Auto-update",
       "--notes", "应用内更新专用。手动安装请前往[最新正式版](https://github.com/" + repo + "/releases/latest)。");
   }
   const upload = (...files) => gh("release", "upload", tag, "--repo", repo, ...files);
@@ -58,4 +59,3 @@ for (const { tag, manifest } of plan) {
   }
   check([manifest]);
 }
-if (!flags.includes("--publish")) console.log("Dry run only. No changes to GitHub.");
