@@ -11,6 +11,7 @@ import { appStatus } from "./lib/appStatus";
 import { IS_MACOS } from "./lib/platform";
 import { useAppSnapshot } from "./hooks/useAppSnapshot";
 import { useDiary } from "./hooks/useDiary";
+import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useSettings } from "./hooks/useSettings";
 import { useCodexWindow } from "./hooks/useCodexWindow";
 import { useFeedback } from "./hooks/useFeedback";
@@ -35,6 +36,7 @@ function App() {
   const { cliInfo, cliChecking, cliUpdateInfo, updateChecking, cliUpdating, refreshCli, cliError, setCliError } = cli;
   const { onDiaryUpdate, retryingDiaries, retryFailedDiaries } = useDiary({ cli, notify });
   const { snapshot, bootError, loadSnapshot, setSettings, addDiary } = useAppSnapshot(onDiaryUpdate);
+  const updater = useAppUpdate();
   const settings = useSettings({ settings: snapshot?.settings, setSettings, cli, notify });
   const { section, setSection, pathEdited } = settings;
   const localOnly = Boolean(snapshot?.settings.localOnly);
@@ -112,7 +114,7 @@ function App() {
 
   return (
     <div className={`karma-app karma-app--${view}`} data-macos={IS_MACOS || undefined}>
-      <KarmaHeader view={view} onOpenSettings={() => {
+      <KarmaHeader view={view} hasUpdate={!!updater.update} onOpenSettings={() => {
         notify(null);
         setSection("diary");
       }} />
@@ -245,6 +247,8 @@ function App() {
 
       {section && (
         <CodexSettingsDialog
+          updater={updater}
+          unsavedPath={settings.unsavedPath}
           section={section}
           onSection={setSection}
           preferences={snapshot.settings}
@@ -254,7 +258,7 @@ function App() {
           path={settings.path}
           pathEdited={pathEdited}
           info={cliInfo}
-          saving={settings.saving || cliUpdating}
+          saving={settings.saving || cliUpdating || updater.installing}
           checking={cliChecking}
           updateControls={updateControls}
           windowInfo={codexWindow}

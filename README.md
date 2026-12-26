@@ -6,14 +6,18 @@
 
 ## 下载安装
 
-| 设备 | 下载 v0.5.1 | 安装方法 |
+| 设备 | 下载 v0.6.0 | 安装方法 |
 | --- | --- | --- |
-| macOS | [M 系列 DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.1/VibeKarma_0.5.1_aarch64.dmg) · [Intel DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.1/VibeKarma_0.5.1_x64.dmg) | 打开 DMG，将 VibeKarma 拖入「应用程序」 |
-| Windows 10 / 11 · x64 | [Windows EXE](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.5.1/VibeKarma_0.5.1_x64-setup.exe) | 运行 EXE，按向导安装 |
+| macOS | [M 系列 DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.0/VibeKarma_0.6.0_aarch64.dmg) · [Intel DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.0/VibeKarma_0.6.0_x64.dmg) | 打开 DMG，将 VibeKarma 拖入「应用程序」 |
+| Windows 10 / 11 · x64 | [Windows EXE](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.0/VibeKarma_0.6.0_x64-setup.exe) | 运行 EXE，按向导安装 |
 
-升级前请先退出旧版。Windows 安装包未签名，Mac 版采用临时签名，尚未公证。
+从旧版升级时，先退出应用。Mac 将新版拖到「应用程序」并替换，Windows 运行新版安装程序并沿用原目录。保留原有应用数据即可继续使用日记和设置。
 
-[Mac 安装与授权指南](docs/MACOS.md) · [v0.5.1 更新说明](docs/releases/v0.5.1.md) · [所有版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases)
+v0.6.0 新增「设置 → 关于」，用于检查 VibeKarma 自身的更新。详见[应用更新说明](docs/UPDATER.md)。
+
+Mac 应用和 DMG 均已使用 Developer ID 签名并通过 Apple 公证。首次从旧版升级时可能需要重新授权辅助功能。Windows 安装包尚未签名。
+
+[Mac 安装与授权指南](docs/MACOS.md) · [v0.6.0 更新说明](docs/releases/v0.6.0.md) · [所有版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases)
 
 ## 第一次使用
 
@@ -40,7 +44,7 @@
 
 登录 [Codex CLI](https://developers.openai.com/codex/cli/) 后，Codex 会在独立会话里写日记。反馈不会发到当前对话里，也不会打断任务。找不到 Codex 窗口或 CLI 时，反馈和原因会保存在本机。
 
-点 **反省日记**，可以按「挨打」或「奖励」筛选。点页脚的「翻到那天」，就能读到它提起的那篇旧日记。
+点 **反省日记**，可以按「挨打」或「奖励」筛选。日记本会按窗口尺寸自动切换双页和单栏阅读。
 
 <p align="center">
   <img src="docs/media/diary.gif" alt="从「快点干活」到「干的不错，兄弟」，翻看同一个任务的两篇示例日记" width="900" />
@@ -81,7 +85,7 @@ Mac 需要辅助功能权限。点「去设置 → 打开辅助功能设置」�
 
 打开「设置 → Codex CLI」检查路径和版本。应用优先使用独立安装的 CLI，也会尝试桌面客户端内置的 CLI。旧版用户若选过「仅在本机记录」，可在「设置 → 日记」启用 Codex 写日记。
 
-看到「一键更新」时可以直接升级，成功后会自动重试待写日记。其他情况可展开「更新帮助」，或在报错弹窗里点「复制解决提示」，修复后点「重试日记」。
+看到「一键更新」时可以直接升级 Codex CLI，成功后会自动重试待写日记。其他情况可展开「更新帮助」，或在报错弹窗里点「复制解决提示」，修复后点「重试日记」。
 
 <img src="docs/media/cli-update.gif" alt="查看 CLI 版本、展开更新帮助并一键更新" width="580" />
 

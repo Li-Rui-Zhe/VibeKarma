@@ -1,5 +1,7 @@
 // Generated from Rust IPC models. See docs/DEVELOPMENT.md.
 
+export type AppUpdateInfo = { version: string, notes: string, };
+
 export type AppSettings = { localOnly: boolean, readChat: boolean, diaryName: string, localSession: boolean, codexPath: string | null, codexHome: string | null, extraEnv: { [key in string]: string }, };
 
 export type AppSnapshot = { settings: AppSettings, diaries: Array<DiaryEntry>, dataDir: string, activeDiaryCount: number, failedDiaryCount: number, };

@@ -44,7 +44,7 @@ cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-CI 默认使用 `macos-26` 验证 Apple Silicon。若队列拥堵，可在 Actions → CI → Run workflow 中选择 `macos-15` 补测。
+CI 默认使用 `macos-15` 验证 Apple Silicon。若队列拥堵，可在 Actions → CI → Run workflow 中选择 `macos-26` 补测。
 
 本地汇总时，先将本版的两份 DMG 和一份 EXE 放入空的 `installers/`，运行 `node scripts/installers.cjs > SHA256SUMS.txt`，再运行 `(cd installers && shasum -a 256 -c ../SHA256SUMS.txt)`。校验文件仅供内部使用。自动发布流程只上传两个 DMG 和一个 EXE，并逐一核对上传后的 SHA-256。
 
@@ -194,13 +194,30 @@ pnpm run tauri build --debug --bundles app --config '{"productName":"VibeKarma T
 
 1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 的版本，更新 README 和 `docs/releases/v版本号.md`。运行 `node scripts/check-release.mjs` 核对版本、说明、安装包名称和首页素材。
 2. 将代码合入 main，等待同一提交的 `CI` 全部通过。Windows、Intel Mac 和 Apple Silicon Mac 分别启动原生应用，等待隔离目录中的 SQLite 初始化（最多 60 秒），再确认进程持续运行 12 秒。Linux 执行编译检查和测试。
-3. 为该提交推送对应的 `v*` 标签。`Release` 核对 CI 后构建 Windows x64 NSIS、Apple Silicon DMG 和 Intel DMG。Windows runner 静默安装 EXE 后启动程序。两种 Mac runner 分别挂载对应的 DMG，验证版本、单一架构、临时签名和启动。
+3. 为该提交推送对应的 `v*` 标签。`Release` 核对 CI 后构建 Windows x64 NSIS、Apple Silicon DMG 和 Intel DMG。Windows runner 静默安装 EXE 后启动程序。两种 Mac runner 分别挂载对应的 DMG，验证版本、单一架构、Developer ID 签名、公证票据和启动。
 4. 全部通过后上传三个安装包到唯一的草稿，核对 SHA-256。重跑时可以复用同名的 `untagged-*` 草稿。遇到重复草稿、额外附件或已发布的版本会停止。人工检查安装体验、真实聊天、辅助功能和版本说明。
 5. 确认正式发布时，在构建产物保留期（14 天）内更新 `.github/release-publish.json` 的 `version`、`commit`、`ciRunId`、`buildRunId` 和 `releaseId`。该文件推到 main 会触发正式发布，也可在 main 手动重跑 `Publish verified release`。发布请求保留上一次发布的值，准备新版本时无需改动。
 
 正式发布前会核对标签、提交、两次工作流的成功记录、草稿 ID，以及三个安装包的大小和 SHA-256。附件必须与指定打包运行的产物一致。标签之后只允许 README、docs 和 .github 变动。验证通过后将现有草稿关联到版本标签并转为正式版。
 
-当前 Mac 构建使用 Ad Hoc 临时签名，打包后用 `codesign --verify --strict --all-architectures` 检查 DMG 内的应用。此检查验证包的完整性。跨版本授权需要单独测试，临时签名的应用更新后可能需要重新授权。正式签名证书与认证信息使用发布平台的加密秘密存储。
+### Mac 发布签名与公证
+
+日常测试仍使用临时签名。正式发布使用 `pnpm run bundle`，签名失败时停止。两个架构各自构建应用，使用 Developer ID Application、Hardened Runtime 和安全时间戳签名，向 Apple 提交应用 ZIP 后把公证票据附加到应用。随后创建 DMG，单独签名、公证并附加票据。挂载后检查应用与镜像的签名团队、票据和 Gatekeeper 评估。
+
+首次配置需要账户持有人在 Xcode 的 Manage Certificates 中创建 Developer ID Application，或通过受信任的方式导入包含对应私钥的签名身份。可用 `security find-identity -v -p codesigning` 检查。不要把私钥、密码或验证码放入仓库、聊天或命令历史。
+
+在本机终端设置下列非密码变量后运行命令，按安全提示输入 Apple 专用密码。默认使用钥匙串配置 VibeKarma，可用 VK_NOTARY_PROFILE 更改。
+
+```bash
+export APPLE_TEAM_ID="替换为十位团队ID"
+xcrun notarytool store-credentials VibeKarma --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID"
+bash scripts/sign-mac.sh --check
+pnpm run bundle
+```
+
+使用本地公证的安装包时，先将两个 DMG 上传到同名 GitHub Release 草稿，并在打标签前提交 `.github/mac-packages/vX.Y.Z.sha256`。在只含本次两个 DMG 的目录里运行 `shasum -a 256 *.dmg` 生成清单。Release 会取回草稿中的 DMG，核对摘要后在两种架构上分别检查签名、公证和启动。此模式无需向 GitHub 上传 Apple 凭据。
+
+未提供该版本的摘要文件时，GitHub 的 Release 工作流需要仓库变量 `APPLE_TEAM_ID`，以及加密 Secrets `MAC_DEVELOPER_ID_P12_BASE64`、`MAC_DEVELOPER_ID_P12_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`。仅在受信任的发布提交上运行。日常 CI 不使用这些凭据。Apple 公证首次可能耗时较长，超时后先用 `xcrun notarytool history --keychain-profile VibeKarma` 确认状态。
 
 ## 相关文档
 

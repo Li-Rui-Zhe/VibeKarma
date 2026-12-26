@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   BookOpen,
@@ -6,13 +6,12 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Text,
 } from "lucide-react";
 import HTMLFlipBook from "react-pageflip";
 import { useBookMotion } from "../hooks/useBookMotion";
 import { useDiaryPages, type DiaryFilter } from "./DiaryPages";
 import {
-  buildBookSheets, getBookProgress, getDiarySpread, getFirstContentSpreadPage,
+  buildBookSheets, getBookProgress, getFirstContentSpreadPage,
   getLastContentSpreadPage, paginateDiaryForRenderedPage, type BookLayout,
 } from "../lib/diaryPagination";
 import { formatDiaryDate } from "../lib/format";
@@ -28,7 +27,6 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
   // Below this size a fitted two-page spread would shrink the body below 11px.
   const [narrowQuery] = useState(() => window.matchMedia("(max-width: 760px), (max-height: 564px)"));
   const [narrow, setNarrow] = useState(narrowQuery.matches);
-  const [preferSingle, setPreferSingle] = useState<boolean | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [flipState, setFlipState] = useState("read");
   const previousRef = useRef<HTMLButtonElement>(null);
@@ -48,33 +46,18 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
   const progress = bookLayout && getBookProgress(bookLayout, currentPage);
   const firstContentPage = bookLayout ? getFirstContentSpreadPage(bookLayout) : null;
   const lastContentPage = bookLayout ? getLastContentSpreadPage(bookLayout) : null;
-  const [destination, setDestination] = useState<{ id: string; visit: number }>();
-  const targetPage = destination && filter === "all" && bookLayout
-    ? getDiarySpread(bookLayout, destination.id) : null;
-  const startPage = targetPage ?? bookLayout?.latestPage ?? 1;
-  const initialLeftPage = targetPage ?? bookLayout?.openSpreadLeftPage ?? 1;
-  const visitMemory = useCallback((id: string) => {
-    setDestination(prev => ({ id, visit: (prev?.visit ?? 0) + 1 }));
-    setFilter("all");
-  }, []);
-  const focusMemory = useCallback(() => {
-    if (!destination) return;
-    const entries = document.querySelectorAll<HTMLElement>(".book-column article, .flip-book article");
-    const entry = Array.from(entries).find(el => el.dataset.diaryId === destination.id);
-    entry?.focus({ preventScroll: true });
-    if (entry?.closest(".book-column")) entry.scrollIntoView({ block: "start" });
-  }, [destination]);
+  const startPage = bookLayout?.latestPage ?? 1;
+  const initialLeftPage = bookLayout?.openSpreadLeftPage ?? 1;
   const {
     bookRef, renderRef, position, turning, coverResting, coverTurning,
     tiltCover, releaseCoverPointer, flippingTime,
   } = useBookMotion(bookLayout, currentPage, flipState);
-  const singleColumn = preferSingle ?? narrow;
-  const readingColumn = singleColumn && position === "spread";
+  const readingColumn = narrow && position === "spread";
   const front = position === "front";
   const guideDate = position === "spread" ? undefined : filtered.at(front ? 0 : -1)?.createdAt;
   const pageLabel = position === "front" ? "封面" : position === "back" ? "封底"
     : progress ? `${progress.current} / ${progress.total}` : "暂无正文";
-  const pages = useDiaryPages(bookLayout, diaries, filter, visitMemory);
+  const pages = useDiaryPages(bookLayout, filter);
 
   useLayoutEffect(() => {
     setBookLayout(buildBookSheets(filtered, paginateDiaryForRenderedPage));
@@ -83,7 +66,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
   useLayoutEffect(() => {
     setCurrentPage(initialLeftPage);
     setFlipState("read");
-  }, [filter, initialLeftPage, bookLayout?.key, destination]);
+  }, [filter, initialLeftPage, bookLayout?.key]);
 
   useEffect(() => {
     const resize = () => setNarrow(narrowQuery.matches);
@@ -140,19 +123,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
 
           <strong className="book-shell__title">Codex 的反省日记</strong>
 
-          <div className="book-shell__tools">
-            <span className="book-shell__count">{filtered.length} 篇</span>
-            <button
-              className="book-shell__layout"
-              type="button"
-              disabled={turning || position !== "spread"}
-              aria-label={singleColumn ? "切换到双页阅读" : "切换到单栏阅读"}
-              title={singleColumn ? "双页阅读" : "单栏阅读"}
-              onClick={() => setPreferSingle(!singleColumn)}
-            >
-              {singleColumn ? <BookOpen size={17} /> : <Text size={17} />}
-            </button>
-          </div>
+          <span className="book-shell__count">{filtered.length} 篇</span>
           <div className="diary-filters" role="tablist" aria-label="日记筛选">
             {([
               ["all", "全部"],
@@ -165,10 +136,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
                 role="tab"
                 aria-selected={filter === value}
                 tabIndex={filter === value ? 0 : -1}
-                onClick={() => {
-                  setDestination(undefined);
-                  setFilter(value);
-                }}
+                onClick={() => setFilter(value)}
                 key={value}
               >
                 {label}
@@ -212,7 +180,7 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
                 {pages[initialLeftPage + 1]}
               </div>
               <HTMLFlipBook
-                key={`diary-book-${filter}-${bookLayout.key}-${destination?.visit ?? 0}`}
+                key={`diary-book-${filter}-${bookLayout.key}`}
                 ref={bookRef}
                 className="flip-book"
                 style={{}}
@@ -237,7 +205,6 @@ export function DiaryBook({ diaries, onBack }: DiaryBookProps) {
                 swipeDistance={28}
                 showPageCorners={false}
                 disableFlipByClick={false}
-                onInit={focusMemory}
                 onFlip={(event) => setCurrentPage(Number(event.data))}
                 onChangeState={({ data, object }) => {
                   if (data !== "read") {

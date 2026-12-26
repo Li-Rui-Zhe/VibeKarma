@@ -10,7 +10,7 @@ interface SettingsOptions {
   notify: (message: string) => void;
 }
 
-export type SettingsSection = "diary" | "cli" | "chatContext";
+export type SettingsSection = "diary" | "cli" | "chatContext" | "about";
 export type SettingsPatch =
   | { localOnly: false; readChat: false }
   | { readChat: boolean }
@@ -91,6 +91,6 @@ export function useSettings({ settings, setSettings, cli, notify }: SettingsOpti
 
   return {
     section, setSection, close, saving, save, forgetMemory,
-    path, pathEdited, setPath: setDraftPath, browse,
+    path, pathEdited, unsavedPath: path.trim() !== savedPath, setPath: setDraftPath, browse,
   };
 }

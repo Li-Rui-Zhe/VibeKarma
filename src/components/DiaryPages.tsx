@@ -12,9 +12,7 @@ export type DiaryFilter = "all" | FeedbackKind;
 // PageFlip needs a stable array of ref-forwarding leaves between page turns.
 export function useDiaryPages(
   bookLayout: BookLayout | undefined,
-  diaries: DiaryEntry[],
   filter: DiaryFilter,
-  visitMemory: (id: string) => void,
 ) {
   // PageFlip keeps both covers display:none until their first turn. Warm the
   // SVGs while the reader is open so the first visible frame has artwork.
@@ -28,7 +26,6 @@ export function useDiaryPages(
     return () => covers.forEach(image => image.removeAttribute("src"));
   }, []);
 
-  const byId = useMemo(() => new Map(diaries.map(entry => [entry.id, entry])), [diaries]);
   return useMemo(() => [
     <DiaryPage variant="cover" key="front-cover">
       <DiaryCover side="front" />
@@ -37,8 +34,6 @@ export function useDiaryPages(
       sheet.type === "blank" ? <DiaryPage variant="blank" key={sheet.id} /> : (
         <DiaryPage
           diary={sheet.diary}
-          memory={sheet.diary.memoryId ? byId.get(sheet.diary.memoryId) : undefined}
-          visitMemory={visitMemory}
           body={sheet.body}
           number={sheet.pageNumber}
           partIndex={sheet.partIndex}
@@ -58,7 +53,7 @@ export function useDiaryPages(
     <DiaryPage variant="back" key="back-cover">
       <DiaryCover side="back" />
     </DiaryPage>,
-  ], [bookLayout, filter, byId, visitMemory]);
+  ], [bookLayout, filter]);
 }
 
 function DiaryCover({ side }: { side: "front" | "back" }) {
@@ -83,8 +78,6 @@ function DiaryCover({ side }: { side: "front" | "back" }) {
 interface DiaryPageProps {
   children?: React.ReactNode;
   diary?: DiaryEntry;
-  memory?: DiaryEntry;
-  visitMemory?: (id: string) => void;
   body?: string;
   number?: React.ReactNode;
   partIndex?: number;
@@ -93,7 +86,7 @@ interface DiaryPageProps {
 }
 
 const DiaryPage = forwardRef<HTMLDivElement, DiaryPageProps>(function DiaryPage(
-  { children, diary, memory, visitMemory, body, number, partIndex = 0, hasNextPart = false, variant },
+  { children, diary, body, number, partIndex = 0, hasNextPart = false, variant },
   ref,
 ) {
   if (!diary) {
@@ -126,7 +119,7 @@ const DiaryPage = forwardRef<HTMLDivElement, DiaryPageProps>(function DiaryPage(
 
   const pageBody = body ?? diary.body;
   return (
-    <article className={`diary-page diary-page--${variant} diary-page--standard`} ref={ref} data-diary-id={diary.id} tabIndex={-1}>
+    <article className={`diary-page diary-page--${variant} diary-page--standard`} ref={ref}>
       <div className="diary-page__print">
         <div className="paper-lines" aria-hidden="true" />
         <header className="diary-page__header">
@@ -147,12 +140,7 @@ const DiaryPage = forwardRef<HTMLDivElement, DiaryPageProps>(function DiaryPage(
           ) : null}
         </div>
         <footer>
-          {memory && visitMemory && !hasNextPart ? (
-            <button className="diary-memory" type="button" title={memory.title}
-              onClick={() => visitMemory(memory.id)}>
-              翻到那天 · {memory.createdAt.slice(0, 10)}
-            </button>
-          ) : <span>{diary.generatedByCodex ? "Codex 亲笔" : "本地记录"}</span>}
+          <span>{diary.generatedByCodex ? "Codex 亲笔" : "本地记录"}</span>
           <strong>{number}</strong>
         </footer>
       </div>

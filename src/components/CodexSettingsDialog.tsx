@@ -9,7 +9,11 @@ import { IS_MACOS } from "../lib/platform";
 import type { SettingsPatch, SettingsSection } from "../hooks/useSettings";
 import type { AppSettings, CodexCliInfo, CodexWindowInfo } from "../types";
 
+import { AppUpdatePanel, type AppUpdater } from "./AppUpdatePanel";
+
 interface CodexSettingsDialogProps {
+  updater: AppUpdater;
+  unsavedPath: boolean;
   section: SettingsSection;
   onSection: (section: SettingsSection) => void;
   preferences: Pick<AppSettings, "localOnly" | "readChat" | "diaryName" | "localSession">;
@@ -65,7 +69,7 @@ function CliDetection({ info, checking, onShowHelp }: Pick<CodexSettingsDialogPr
 }
 
 export function CodexSettingsDialog({
-  section,
+  updater, unsavedPath, section,
   onSection,
   preferences: { localOnly, readChat, diaryName, localSession },
   onForget,
@@ -95,6 +99,7 @@ export function CodexSettingsDialog({
     { id: "diary", label: "日记" },
     { id: "chatContext", label: "聊天读取" },
     { id: "cli", label: "Codex CLI" },
+    { id: "about", label: "关于" },
   ] as const;
 
   return (
@@ -114,7 +119,7 @@ export function CodexSettingsDialog({
           </div>
           <div className="settings-sections" role="group" aria-label="设置分类">
             {sections.map(item => (
-              <button type="button" key={item.id} aria-pressed={item.id === section} onClick={() => onSection(item.id)}>
+              <button type="button" key={item.id} disabled={updater.installing} data-update={item.id === "about" && !!updater.update || undefined} aria-pressed={item.id === section} onClick={() => onSection(item.id)}>
                 {item.label}
               </button>
             ))}
@@ -125,7 +130,11 @@ export function CodexSettingsDialog({
         </header>
 
         <div className="settings-dialog__content" key={section}>
-          {localOnly && section !== "cli" && (
+          {section === "about" && <AppUpdatePanel updater={updater} blocked={
+            nameEdited || unsavedPath ? "请先保存称呼或 CLI 路径，再更新。" :
+            generating || saving ? "请等待日记生成或设置保存完成。" : ""
+          } />}
+          {localOnly && section !== "cli" && section !== "about" && (
             <section className="settings-card">
               <div className="settings-card__heading">
                 <strong><BookOpenText size={16} aria-hidden="true" />反馈保存在本机</strong>

@@ -129,6 +129,15 @@ impl ReflectionState {
 }
 
 impl CodexManager {
+    pub fn lock_for_restart(&self) -> Result<tokio::sync::RwLockWriteGuard<'_, ()>, String> {
+        let busy = "正在使用 CLI 或生成日记，请完成后重试。";
+        let guard = self.cli_access.try_write().map_err(|_| busy.to_owned())?;
+        if self.reflections().progress.active_diary_count > 0 {
+            return Err(busy.to_owned());
+        }
+        Ok(guard)
+    }
+
     pub fn record_local(&self, feedback: &FeedbackRequest) -> Result<DiaryEntry, String> {
         self.storage.write_diary(local_diary(feedback))
     }
@@ -167,6 +176,10 @@ impl CodexManager {
     }
 
     pub fn retry_failed_reflections(self: &Arc<Self>) -> Result<usize, String> {
+        let _access = self
+            .cli_access
+            .try_read()
+            .map_err(|_| "正在更新，请稍后重试。".to_owned())?;
         if self.storage.load_settings().local_only {
             return Ok(0);
         }

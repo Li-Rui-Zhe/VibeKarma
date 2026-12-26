@@ -22,7 +22,6 @@
   .book-page-jump > span { display: none; }
   .book-page-jump { min-width: 36px; }
   .karma-app .book-page-jump { width: 38px; }
-  .karma-app .book-shell__tools { justify-content: start; }
   .karma-app .diary-filters { width: 180px; }
 }
 

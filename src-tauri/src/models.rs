@@ -218,3 +218,10 @@ pub struct DiaryUpdate {
     pub diary: Option<DiaryEntry>,
     pub error: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AppUpdateInfo {
+    pub version: String,
+    pub notes: String,
+}

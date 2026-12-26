@@ -9,6 +9,7 @@ fn ipc_types_match() {
     // Tauri serializes the native window handle as a JSON number.
     let cfg = Config::default().with_large_int("number");
     let declarations = [
+        AppUpdateInfo::decl(&cfg),
         AppSettings::decl(&cfg),
         AppSnapshot::decl(&cfg),
         DiaryProgress::decl(&cfg),

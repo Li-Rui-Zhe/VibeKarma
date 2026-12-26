@@ -1,3 +1,4 @@
+mod app_update;
 #[cfg(test)]
 mod bindings;
 mod codex;
@@ -205,6 +206,7 @@ pub fn run() {
     };
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(CodexState::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -229,6 +231,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            app_update::check_app_update,
+            app_update::install_app_update,
             get_app_snapshot,
             inspect_codex_window,
             open_codex_context_permissions,

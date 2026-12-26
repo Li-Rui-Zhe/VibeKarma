@@ -46,11 +46,11 @@ jobs:
           - platform: windows-latest
             label: Windows x64
             installers: src-tauri/target/release/bundle/nsis/*-setup.exe
-          - platform: macos-26
+          - platform: macos-15
             label: macOS Apple Silicon and Intel
             installers: installers/*.dmg
     runs-on: ${{ matrix.platform }}
-    timeout-minutes: 45
+    timeout-minutes: 165
     steps:
       - uses: actions/checkout@v7
 
@@ -72,10 +72,57 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-release.mjs
 
-      - name: Build and verify installer names and versions
-        run: pnpm run bundle
-      - name: Stage both Mac installers without target subdirectories
+      - name: Check for locally signed DMGs pinned to this release
+        id: local_mac
         if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifest=".github/mac-packages/$GITHUB_REF_NAME.sha256"
+          if test -f "$manifest"; then
+            mkdir installers
+            gh release download "$GITHUB_REF_NAME" --pattern '*.dmg' --dir installers
+            (cd installers && shasum -a 256 -c "../$manifest")
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Configure temporary Developer ID and notary keychain
+        if: runner.os == 'macOS' && steps.local_mac.outputs.verified != 'true'
+        env:
+          P12: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          ACCOUNT: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          : "${P12:?Missing Developer ID P12}" "${P12_PASSWORD:?Missing P12 password}"
+          : "${ACCOUNT:?Missing Apple ID}" "${APP_PASSWORD:?Missing notary password}" "${TEAM:?Missing Team ID}"
+          umask 077
+          cert="$RUNNER_TEMP/vk.p12"
+          keychain="$RUNNER_TEMP/vk.keychain-db"
+          trap 'rm -f "$cert"' EXIT
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          printf '%s' "$P12" | base64 -D > "$cert"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 10800 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$cert" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          echo "VK_NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          xcrun notarytool store-credentials VibeKarma --keychain "$keychain" --apple-id "$ACCOUNT" --password "$APP_PASSWORD" --team-id "$TEAM"
+          echo "APPLE_TEAM_ID=$TEAM" >> "$GITHUB_ENV"
+      - name: Build and verify installer names and versions
+        if: steps.local_mac.outputs.verified != 'true'
+        run: pnpm run bundle
+      - name: Remove temporary signing keychain
+        if: always() && runner.os == 'macOS' && steps.local_mac.outputs.verified != 'true'
+        run: |
+          if test -f "$RUNNER_TEMP/vk.keychain-db"; then security delete-keychain "$RUNNER_TEMP/vk.keychain-db"; fi
+      - name: Stage both Mac installers without target subdirectories
+        if: runner.os == 'macOS' && steps.local_mac.outputs.verified != 'true'
         run: |
           mkdir installers
           cp src-tauri/target/{aarch64,x86_64}-apple-darwin/release/bundle/dmg/*.dmg installers/
@@ -117,7 +164,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-26
+          - platform: macos-15
             suffix: aarch64
           - platform: macos-15-intel
             suffix: x64
@@ -130,7 +177,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v8
         with:
-          name: installers-macos-26
+          name: installers-macos-15
           path: installers
       - name: Verify and launch the matching single-architecture DMG
         run: bash scripts/check-mac-dmg.sh "installers/VibeKarma_${GITHUB_REF_NAME#v}_${{ matrix.suffix }}.dmg"

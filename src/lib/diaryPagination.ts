@@ -54,11 +54,6 @@ export interface BookLayout {
   key: string;
 }
 
-export function getDiarySpread(layout: BookLayout, id: string): number | null {
-  const index = layout.sheets.findIndex(sheet => sheet.type === "diary" && sheet.diary.id === id);
-  return index < 0 ? null : index - index % 2 + 1;
-}
-
 export function buildBookSheets(
   diaries: DiaryEntry[],
   paginator: (diary: DiaryEntry) => string[] = (diary) => paginateDiaryBody(diary.body),

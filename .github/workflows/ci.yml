@@ -10,7 +10,7 @@ on:
         description: Apple Silicon runner
         type: choice
         options: [macos-26, macos-15]
-        default: macos-26
+        default: macos-15
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, "${{ inputs.arm_runner || 'macos-26' }}", macos-15-intel, ubuntu-22.04]
+        os: [windows-latest, "${{ inputs.arm_runner || 'macos-15' }}", macos-15-intel, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

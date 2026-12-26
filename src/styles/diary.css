@@ -853,23 +853,6 @@
   opacity: 0.3;
 }
 
-.karma-app .book-shell__tools {
-  display: flex;
-  align-items: center;
-  justify-content: end;
-  gap: 10px;
-}
-.karma-app .book-shell__tools .book-shell__count { margin-right: auto; }
-.book-shell__layout {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  background: transparent;
-  border: 0;
-  border-radius: var(--ui-radius);
-}
-.book-shell__layout:hover { background: var(--ui-toolbar-hover); }
 .book-render[inert] { visibility: hidden; }
 .book-column {
   position: absolute;

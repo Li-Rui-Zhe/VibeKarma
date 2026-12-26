@@ -8,10 +8,11 @@ export type View = "control" | "diary";
 
 interface KarmaHeaderProps {
   view: View;
+  hasUpdate?: boolean;
   onOpenSettings?: () => void;
 }
 
-export function KarmaHeader({ view, onOpenSettings }: KarmaHeaderProps) {
+export function KarmaHeader({ view, hasUpdate, onOpenSettings }: KarmaHeaderProps) {
   if (IS_MACOS && view === "diary") return null;
 
   return (
@@ -28,11 +29,11 @@ export function KarmaHeader({ view, onOpenSettings }: KarmaHeaderProps) {
       ))}
       {view === "control" && onOpenSettings && (
         <button
-          className="header-settings"
+          className="header-settings" data-update={hasUpdate || undefined}
           type="button"
           onClick={onOpenSettings}
           title={IS_MACOS ? "设置 (⌘,)" : "设置"}
-          aria-label="打开设置"
+          aria-label={hasUpdate ? "打开设置，有新版本" : "打开设置"}
         >
           <Settings2 size={17} />
         </button>

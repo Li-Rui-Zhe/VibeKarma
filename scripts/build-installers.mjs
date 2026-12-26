@@ -20,8 +20,14 @@ for (const [directory, alias] of locations) {
   if (directory) flags.push(`--remap-path-prefix=${directory}=${alias}`);
 }
 
+function signMac(arch) {
+  const result = spawnSync("bash", ["scripts/sign-mac.sh", arch], { cwd: root, stdio: "inherit" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+if (mac) signMac("--check");
 const targets = mac
-  ? Object.values(installers.macTargets).map(target => ["--target", target, "--bundles", "dmg"])
+  ? Object.values(installers.macTargets).map(target => ["--target", target, "--bundles", "app"])
   : [["--bundles", "nsis"]];
 const cli = path.join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
 for (const args of targets) {
@@ -33,4 +39,5 @@ for (const args of targets) {
   if (build.error) throw build.error;
   if (build.status !== 0) process.exit(build.status ?? 1);
 }
+if (mac) for (const arch of Object.keys(installers.macTargets)) signMac(arch);
 await import("./check-bundles.mjs");
