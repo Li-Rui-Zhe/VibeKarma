@@ -118,6 +118,11 @@ jobs:
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
+      - name: Keep native dependency source paths outside the Windows user profile
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "CARGO_HOME=$env:RUNNER_TEMP\vk-cargo" >> $env:GITHUB_ENV
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target

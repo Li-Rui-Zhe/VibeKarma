@@ -1,0 +1,89 @@
+name: Verify local Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: SHA-256 of the local x64 NSIS installer in the current draft
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tagged sources and download the exact draft asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          git diff --exit-code "$tag" HEAD -- src src-tauri scripts package.json pnpm-lock.yaml
+          name="VibeKarma_${version}_x64-setup.exe"
+          repo="repos/$GITHUB_REPOSITORY"
+          id=$(gh api "$repo/releases?per_page=100" | jq -er --arg tag "$tag" --arg name "$name" --arg digest "sha256:$EXPECTED" '
+            .[] | select(.draft and .tag_name == $tag) | .assets[] |
+            select(.state == "uploaded" and .name == $name and .digest == $digest) | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          mkdir installers
+          gh api "$repo/releases/assets/$id" -H 'Accept: application/octet-stream' > "installers/$name"
+          echo "$EXPECTED  installers/$name" | sha256sum -c -
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-windows-latest
+          path: installers/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: fetch
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers-windows-latest
+          path: installers
+      - name: Install NSIS and launch the installed app
+        shell: pwsh
+        env:
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $nsis = "$env:RUNNER_TEMP\vk-nsis"
+          $setup = "installers\VibeKarma_${version}_x64-setup.exe"
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $env:EXPECTED) { throw "Unexpected installer digest" }
+          $installed = Start-Process $setup -ArgumentList "/S /D=$nsis" -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "NSIS failed: $($installed.ExitCode)" }
+          $app = @(Get-ChildItem $nsis -Filter vibekarma.exe -File -Recurse)
+          if ($app.Count -ne 1) { throw "Unexpected executable count in $nsis" }
+          if ($app[0].VersionInfo.ProductVersion -notlike "$version*") { throw "Unexpected app version" }
+          node scripts/smoke-native.mjs ($app[0].FullName)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-startup-windows-latest
+          path: .cache/native-smoke/report.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
