@@ -6,10 +6,10 @@
 
 ## 下载安装
 
-| 设备 | 下载 v0.6.1 | 安装方法 |
+| 设备 | 下载 v0.6.2 | 安装方法 |
 | --- | --- | --- |
-| macOS | [M 系列 DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.1/VibeKarma_0.6.1_aarch64.dmg) · [Intel DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.1/VibeKarma_0.6.1_x64.dmg) | 打开 DMG，将 VibeKarma 拖入「应用程序」 |
-| Windows 10 / 11 · x64 | [Windows EXE](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.1/VibeKarma_0.6.1_x64-setup.exe) | 运行 EXE，按向导安装 |
+| macOS | [M 系列 DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.2/VibeKarma_0.6.2_aarch64.dmg) · [Intel DMG](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.2/VibeKarma_0.6.2_x64.dmg) | 打开 DMG，将 VibeKarma 拖入「应用程序」 |
+| Windows 10 / 11 · x64 | [Windows EXE](https://github.com/Li-Rui-Zhe/VibeKarma/releases/download/v0.6.2/VibeKarma_0.6.2_x64-setup.exe) | 运行 EXE，按向导安装 |
 
 **v0.6.0 及更早版本不再支持在线升级。请直接[下载最新版安装包](https://github.com/Li-Rui-Zhe/VibeKarma/releases/latest)，退出应用后覆盖安装。** 无需卸载，保留原有数据目录即可继续使用日记和设置。
 
@@ -17,7 +17,7 @@ v0.6.1 及更高版本可在「设置 → 关于」检查更新。详见[应用�
 
 Mac 应用和 DMG 均已使用 Developer ID 签名并通过 Apple 公证。首次从旧版升级时可能需要重新授权辅助功能。Windows 安装包尚未签名。
 
-[Mac 安装与授权指南](docs/MACOS.md) · [v0.6.1 更新说明](docs/releases/v0.6.1.md) · [所有版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases)
+[Mac 安装与授权指南](docs/MACOS.md) · [v0.6.2 更新说明](docs/releases/v0.6.2.md) · [所有版本](https://github.com/Li-Rui-Zhe/VibeKarma/releases)
 
 ## 第一次使用
 
