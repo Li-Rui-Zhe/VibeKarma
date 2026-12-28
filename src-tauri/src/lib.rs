@@ -140,13 +140,15 @@ fn set_main_window_mode(app: tauri::AppHandle, mode: String) -> Result<(), Strin
 }
 
 #[tauri::command]
-fn hide_codex_overlay(app: tauri::AppHandle) -> Result<(), String> {
+fn finish_codex_overlay(
+    app: tauri::AppHandle,
+    id: u32,
+    action: Option<serde_json::Value>,
+) -> Result<(), String> {
     let overlay = app
         .get_webview_window("overlay")
         .ok_or_else(|| "透明覆盖窗口不存在".to_owned())?;
-    overlay
-        .hide()
-        .map_err(|error| format!("无法关闭透明覆盖窗口：{error}"))
+    codex_window::finish_overlay(&overlay, id, action)
 }
 
 #[tauri::command]
@@ -239,9 +241,10 @@ pub fn run() {
             current_app_bundle_name,
             reveal_current_app,
             arm_codex_overlay,
+            codex_window::overlay_ready,
             record_desktop_feedback,
             set_main_window_mode,
-            hide_codex_overlay,
+            finish_codex_overlay,
             save_settings,
             inspect_codex_cli,
             forget_diary_memory,

@@ -19,7 +19,7 @@ export function appStatus(
   if (updating) return { tone: "checking", title: "正在更新 CLI", detail: "完成后会重新检测", action: "update" };
   if (detecting && !info) return { tone: "checking", title: "正在寻找 Codex", detail: "正在检测桌面窗口" };
   if (localOnly) return { tone: "ready", title: "反馈保存在本机", detail: "可在「设置 → 日记」启用 Codex 写日记" };
-  if (cliChecking && !cliInfo) return { tone: "checking", title: "正在检查 Codex CLI", detail: "正在检测日记生成功能" };
+  if (cliChecking && !cliInfo?.available) return { tone: "checking", title: "正在检查 Codex CLI", detail: "正在检测日记生成功能" };
   if (!cliInfo?.available) return { tone: "update", title: "Codex CLI 不可用", detail: "奖惩和原因会自动保存在本机", action: "cli" };
   if (!info?.ok) return { tone: "offline", title: "窗口检测失败", detail: "可以在本窗口操作，反馈会保存在本机", action: "chat" };
   if (!info.found) return { tone: "update", title: "等待 Codex 窗口", detail: "可以在本窗口操作，反馈会保存在本机" };

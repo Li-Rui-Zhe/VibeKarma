@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RewardOverlay } from "./components/RewardOverlay";
 import { WhipOverlay } from "./components/WhipOverlay";
 import { backend, subscribe } from "./lib/backend";
@@ -10,24 +10,36 @@ interface OverlayProps {
 }
 
 export function OverlayApp({ initialKind, onFinish }: OverlayProps) {
-  const version = useRef(0);
+  const active = useRef<number | null>(initialKind ? 0 : null);
   const [gesture, setGesture] = useState({ kind: initialKind, id: 0 });
 
   useEffect(() => {
     if (initialKind) return;
-    return subscribe("overlay-arm", kind => {
-      // Remount even for consecutive gestures of the same kind.
-      version.current += 1;
-      setGesture({ kind, id: version.current });
+    const stopReset = subscribe("overlay-reset", id => {
+      if (active.current !== id) return;
+      active.current = null;
+      setGesture({ kind: undefined, id });
     });
+    const stopArm = subscribe("overlay-arm", ([id, kind]) => {
+      active.current = id;
+      setGesture({ kind, id });
+    });
+    return () => {
+      stopArm();
+      stopReset();
+    };
   }, [initialKind]);
 
+  useLayoutEffect(() => {
+    if (!initialKind && gesture.kind) void backend.overlayReady(gesture.id).catch(console.error);
+  }, [gesture, initialKind]);
+
   const finish = useCallback((action: OverlayAction | null) => {
-    if (gesture.id !== version.current) return;
-    version.current += 1;
-    setGesture({ kind: undefined, id: version.current });
+    if (gesture.id !== active.current) return;
+    active.current = null;
+    setGesture({ kind: undefined, id: gesture.id });
     if (onFinish) onFinish(action);
-    else void backend.finishOverlay(action);
+    else void backend.finishOverlay(gesture.id, action).catch(console.error);
   }, [gesture.id, onFinish]);
 
   if (!gesture.kind) return null;

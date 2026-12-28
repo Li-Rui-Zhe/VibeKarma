@@ -37,18 +37,21 @@ export function WhipPhysics({ phase, targetRef, onStrike, onDropped }: WhipPhysi
     let height = 0;
     let canvasWidth = 0;
     let canvasHeight = 0;
-    let ratio = 1;
+    let scaleX = 1;
+    let scaleY = 1;
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
       canvasWidth = Math.min(width, canvasLimit);
       canvasHeight = Math.min(height, canvasLimit);
       const pixelsX = Math.max(1, Math.round(canvasWidth * ratio));
       const pixelsY = Math.max(1, Math.round(canvasHeight * ratio));
       if (canvas.width !== pixelsX) canvas.width = pixelsX;
       if (canvas.height !== pixelsY) canvas.height = pixelsY;
+      scaleX = pixelsX / Math.max(1, canvasWidth);
+      scaleY = pixelsY / Math.max(1, canvasHeight);
       canvas.style.width = `${canvasWidth}px`;
       canvas.style.height = `${canvasHeight}px`;
       simulation.resize(width, height);
@@ -64,8 +67,11 @@ export function WhipPhysics({ phase, targetRef, onStrike, onDropped }: WhipPhysi
       const left = clamp(Math.floor(minX) - padding, 0, width - canvasWidth);
       const top = clamp(Math.floor(minY) - padding, 0, height - canvasHeight);
       canvas.style.transform = `translate3d(${left}px, ${top}px, 0)`;
-      context.setTransform(ratio, 0, 0, ratio, -left * ratio, -top * ratio);
-      context.clearRect(left, top, canvasWidth, canvasHeight);
+      // At 125% DPI, 702 CSS pixels map to 877.5 pixels in an 878-pixel buffer.
+      // Clear every physical pixel before applying the moving canvas transform.
+      context.resetTransform();
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.setTransform(scaleX, 0, 0, scaleY, -left * scaleX, -top * scaleY);
       draw(context, nodes, widths);
     };
 

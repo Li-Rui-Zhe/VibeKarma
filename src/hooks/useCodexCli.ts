@@ -98,7 +98,6 @@ export function useCodexCli(notify: (message: string) => void) {
     }
   };
 
-  useEffect(() => { void refreshCli(); }, [refreshCli]);
   useEffect(() => subscribe("codex-log", log => {
     if (log.level !== "error") return;
     const cliFailure = /Codex CLI|无法启动 Codex|没有找到可用的 Codex/.test(log.message);

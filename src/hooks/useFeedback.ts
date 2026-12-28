@@ -81,14 +81,7 @@ export function useFeedback({ refreshWindow, refreshCli, addDiary, notify }: Fee
     }
   }, [addDiary, notify, refreshCli, refreshWindow]);
 
-  useEffect(() => {
-    const stopAction = subscribe("overlay-action", finish);
-    const stopCancel = subscribe("overlay-cancel", finish);
-    return () => {
-      stopAction();
-      stopCancel();
-    };
-  }, [finish]);
+  useEffect(() => subscribe("overlay-finished", finish), [finish]);
 
   return { feedbackHint, setFeedbackHint, busy, activeAction, inlineGesture, arm, finish };
 }

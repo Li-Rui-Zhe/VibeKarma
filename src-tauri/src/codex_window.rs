@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Position, Size, WebviewWindow};
@@ -171,6 +172,74 @@ pub async fn inspect(
     })
 }
 
+// A delayed callback from a previous gesture must never hide a newer one.
+#[derive(Default)]
+struct OverlayGeneration {
+    id: u32,
+    active: bool,
+    ready: bool,
+}
+
+impl OverlayGeneration {
+    fn begin(&mut self) -> Result<u32, String> {
+        if self.active {
+            return Err("互动正在进行中".to_owned());
+        }
+        self.id = self.id.wrapping_add(1);
+        self.active = true;
+        self.ready = false;
+        Ok(self.id)
+    }
+
+    fn active(&self, id: u32) -> bool {
+        self.active && self.id == id
+    }
+
+    fn acknowledge(&mut self, id: u32) {
+        if self.active(id) {
+            self.ready = true;
+        }
+    }
+
+    fn finish(&mut self, id: u32) -> bool {
+        if !self.active(id) {
+            return false;
+        }
+        self.active = false;
+        true
+    }
+}
+
+static GENERATION: Mutex<OverlayGeneration> = Mutex::new(OverlayGeneration {
+    id: 0,
+    active: false,
+    ready: false,
+});
+
+#[tauri::command]
+pub fn overlay_ready(id: u32) {
+    GENERATION.lock().unwrap().acknowledge(id);
+}
+
+pub fn finish_overlay(
+    overlay: &WebviewWindow,
+    id: u32,
+    action: Option<serde_json::Value>,
+) -> Result<(), String> {
+    if !GENERATION.lock().unwrap().finish(id) {
+        return Ok(());
+    }
+    // Hide before releasing the main window to start another gesture.
+    let hidden = overlay.hide();
+    if action.is_none() {
+        let _ = overlay.emit_to("overlay", "overlay-reset", id);
+    }
+    overlay
+        .emit_to("main", "overlay-finished", action)
+        .map_err(|error| format!("无法通知主窗口：{error}"))?;
+    hidden.map_err(|error| format!("无法关闭透明覆盖窗口：{error}"))
+}
+
 pub async fn arm_overlay(
     app: &AppHandle,
     kind: &str,
@@ -204,20 +273,29 @@ pub async fn arm_overlay(
         .get_webview_window("overlay")
         .ok_or_else(|| "透明覆盖窗口不存在".to_owned())?;
     let bounds = current_window_bounds(&target)?;
-    apply_overlay_bounds(&overlay, bounds)?;
+    let id = GENERATION.lock().unwrap().begin()?;
+    if let Err(error) = apply_overlay_bounds(&overlay, bounds) {
+        GENERATION.lock().unwrap().finish(id);
+        return Err(error);
+    }
     target.left = bounds.left;
     target.top = bounds.top;
     target.width = bounds.width;
     target.height = bounds.height;
-    overlay
-        .show()
-        .map_err(|error| format!("无法显示覆盖窗口：{error}"))?;
-    overlay
-        .set_focus()
-        .map_err(|error| format!("无法激活覆盖窗口：{error}"))?;
-    app.emit_to("overlay", "overlay-arm", kind)
-        .map_err(|error| format!("无法启动互动效果：{error}"))?;
-    track_window_bounds(overlay, target.handle, target.process_id, bounds);
+    let activate = || -> tauri::Result<()> {
+        overlay.show()?;
+        overlay.set_focus()?;
+        // WebView2's keyboard focus is separate from its host HWND.
+        #[cfg(target_os = "windows")]
+        overlay.as_ref().set_focus()?;
+        app.emit_to("overlay", "overlay-arm", (id, kind))
+    };
+    if let Err(error) = activate() {
+        GENERATION.lock().unwrap().finish(id);
+        let _ = overlay.hide();
+        return Err(format!("无法启动互动效果：{error}"));
+    }
+    track_window_bounds(overlay, id, target.handle, target.process_id, bounds);
     Ok(target)
 }
 
@@ -233,51 +311,109 @@ fn apply_overlay_bounds(overlay: &WebviewWindow, bounds: WindowBounds) -> Result
         Position::Physical(PhysicalPosition::new(bounds.left, bounds.top)),
         Size::Physical(PhysicalSize::new(bounds.width, bounds.height)),
     );
-    overlay
-        .set_position(position)
-        .map_err(|error| format!("无法对齐 Codex 窗口：{error}"))?;
+    // AppKit may move a window while resizing it to fit the screen.
+    // Apply the target's top-left corner last, including when reusing an overlay.
     overlay
         .set_size(size)
-        .map_err(|error| format!("无法调整覆盖窗口：{error}"))
+        .map_err(|error| format!("无法调整覆盖窗口：{error}"))?;
+    overlay
+        .set_position(position)
+        .map_err(|error| format!("无法对齐 Codex 窗口：{error}"))
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn overlay_bounds(overlay: &WebviewWindow) -> Option<WindowBounds> {
+    let position = overlay.outer_position().ok()?;
+    let size = overlay.outer_size().ok()?;
+    #[cfg(target_os = "macos")]
+    let (position, size) = {
+        let scale = overlay.scale_factor().ok()?;
+        (
+            position.to_logical::<i32>(scale),
+            size.to_logical::<u32>(scale),
+        )
+    };
+    Some(WindowBounds {
+        left: position.x,
+        top: position.y,
+        width: size.width,
+        height: size.height,
+    })
+}
+
+// Showing a window or changing monitor DPI can alter the overlay alone.
+// Limit consecutive corrections if the OS clamps the frame.
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+#[derive(Default)]
+struct AlignmentRetries(u8);
+
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+impl AlignmentRetries {
+    fn needs_update(
+        &mut self,
+        target: WindowBounds,
+        applied: WindowBounds,
+        actual: impl FnOnce() -> Option<WindowBounds>,
+    ) -> bool {
+        if target != applied {
+            self.0 = 0;
+            return true;
+        }
+        match actual() {
+            Some(frame) if frame == target => self.0 = 0,
+            Some(_) if self.0 < 3 => {
+                self.0 += 1;
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 fn track_window_bounds(
     overlay: WebviewWindow,
+    generation: u32,
     handle: i64,
     process_id: u32,
     mut applied: WindowBounds,
 ) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    // A new gesture can start before the previous tracker observes the hidden overlay.
-    static GENERATION: AtomicUsize = AtomicUsize::new(0);
-    let generation = GENERATION.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(120)).await;
         let mut ticker = tokio::time::interval(Duration::from_millis(80));
-        let mut hidden_polls = 0;
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let started = tokio::time::Instant::now();
+        let mut missing_polls = 0;
+        let mut retries = AlignmentRetries::default();
         loop {
             ticker.tick().await;
-            if GENERATION.load(Ordering::Relaxed) != generation {
-                break;
-            }
-            match overlay.is_visible() {
-                Ok(true) => hidden_polls = 0,
-                Ok(false) => {
-                    hidden_polls += 1;
-                    if hidden_polls >= 3 {
-                        break;
-                    }
-                    continue;
+            let ready = {
+                let state = GENERATION.lock().unwrap();
+                if !state.active(generation) {
+                    break;
                 }
-                Err(_) => break,
-            }
-            let Some(bounds) = platform::window_bounds(handle, process_id) else {
-                break;
+                state.ready
             };
-            if bounds != applied
-                && GENERATION.load(Ordering::Relaxed) == generation
+            // Tauri can deliver an event before the webview has registered its listener.
+            if !ready && started.elapsed() >= Duration::from_secs(3) {
+                let _ = finish_overlay(&overlay, generation, None);
+                break;
+            }
+            let bounds = platform::window_bounds(handle, process_id)
+                .filter(|_| overlay.is_visible().unwrap_or(false));
+            let Some(bounds) = bounds else {
+                // Allow brief transitions during minimize / monitor changes.
+                missing_polls += 1;
+                if missing_polls >= 3 {
+                    let _ = finish_overlay(&overlay, generation, None);
+                    break;
+                }
+                continue;
+            };
+            missing_polls = 0;
+            if retries.needs_update(bounds, applied, || overlay_bounds(&overlay))
+                && GENERATION.lock().unwrap().active(generation)
                 && apply_overlay_bounds(&overlay, bounds).is_ok()
             {
                 applied = bounds;
@@ -289,6 +425,7 @@ fn track_window_bounds(
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn track_window_bounds(
     _overlay: WebviewWindow,
+    _generation: u32,
     _handle: i64,
     _process_id: u32,
     _applied: WindowBounds,
@@ -363,6 +500,42 @@ pub async fn open_context_permissions() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::CodexWindowInfo;
+
+    #[test]
+    fn stale_overlay_callbacks_cannot_close_the_next_gesture() {
+        let mut generation = super::OverlayGeneration::default();
+        let first = generation.begin().unwrap();
+        assert!(generation.begin().is_err());
+        assert!(generation.finish(first));
+        assert!(!generation.finish(first));
+        let next = generation.begin().unwrap();
+        assert!(!generation.finish(first));
+        generation.acknowledge(first);
+        assert!(!generation.ready);
+        generation.acknowledge(next);
+        assert!(generation.ready);
+        assert!(generation.active(next));
+        assert!(generation.finish(next));
+    }
+
+    #[test]
+    fn corrects_overlay_drift_even_when_codex_stays_still() {
+        let target = super::WindowBounds {
+            left: 47,
+            top: 59,
+            width: 1200,
+            height: 800,
+        };
+        let shifted = super::WindowBounds { top: 12, ..target };
+        let mut retries = super::AlignmentRetries::default();
+        for _ in 0..3 {
+            assert!(retries.needs_update(target, target, || Some(shifted)));
+        }
+        assert!(!retries.needs_update(target, target, || Some(shifted)));
+        assert!(!retries.needs_update(target, target, || Some(target)));
+        assert!(retries.needs_update(target, target, || Some(shifted)));
+        assert!(retries.needs_update(shifted, target, || None));
+    }
 
     fn visible_window() -> CodexWindowInfo {
         CodexWindowInfo {

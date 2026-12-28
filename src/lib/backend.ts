@@ -1,6 +1,6 @@
 import { demoSnapshot, previewCli, previewDiary, previewUpdate, previewWindow } from "./preview";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { IS_MACOS } from "./platform";
@@ -122,13 +122,12 @@ export const backend = {
     return isTauriRuntime() ? invoke<string | null>("current_app_bundle_name") : null;
   },
 
-  async finishOverlay(action: OverlayAction | null) {
-    if (!isTauriRuntime()) return;
-    try {
-      await emit(action ? "overlay-action" : "overlay-cancel", action);
-    } finally {
-      await invoke("hide_codex_overlay");
-    }
+  async overlayReady(id: number) {
+    if (isTauriRuntime()) await invoke("overlay_ready", { id });
+  },
+
+  async finishOverlay(id: number, action: OverlayAction | null) {
+    if (isTauriRuntime()) await invoke("finish_codex_overlay", { id, action });
   },
 
   async minimizeWindow() {
@@ -165,9 +164,9 @@ export const backend = {
 };
 
 interface BackendEvents {
-  "overlay-arm": FeedbackKind;
-  "overlay-action": OverlayAction;
-  "overlay-cancel": null;
+  "overlay-arm": [number, FeedbackKind];
+  "overlay-reset": number;
+  "overlay-finished": OverlayAction | null;
   "open-settings": null;
   "codex-log": CodexLogEvent;
 }

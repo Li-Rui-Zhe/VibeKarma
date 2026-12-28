@@ -36,6 +36,12 @@ function App() {
   const { cliInfo, cliChecking, cliUpdateInfo, updateChecking, cliUpdating, refreshCli, cliError, setCliError } = cli;
   const { onDiaryUpdate, retryingDiaries, retryFailedDiaries } = useDiary({ cli, notify });
   const { snapshot, bootError, loadSnapshot, setSettings, addDiary } = useAppSnapshot(onDiaryUpdate);
+  // The first snapshot confirms the native manager has finished initializing.
+  // Subsequent diary changes must not launch another CLI process.
+  const initialized = snapshot !== null;
+  useEffect(() => {
+    if (initialized) void refreshCli();
+  }, [initialized, refreshCli]);
   const updater = useAppUpdate();
   const settings = useSettings({ settings: snapshot?.settings, setSettings, cli, notify });
   const { section, setSection, pathEdited } = settings;
@@ -152,13 +158,14 @@ function App() {
               onClick={() => {
                 if (readChat) void checkChat();
                 else void refreshWindow();
-                if (!cliUpdating) void refreshCli(true);
+                // Recheck the local binary even if a release lookup is still in flight.
+                if (!cliUpdating) void refreshCli(!updateChecking);
               }}
-              disabled={detecting || cliChecking || updateChecking || cliUpdating}
+              disabled={detecting || cliChecking || cliUpdating}
               aria-label="重新检测"
               title="重新检测"
             >
-              <RefreshCw className={detecting || cliChecking || updateChecking ? "spin" : ""} size={17} />
+              <RefreshCw className={detecting || cliChecking ? "spin" : ""} size={17} />
             </button>
           </section>
 
